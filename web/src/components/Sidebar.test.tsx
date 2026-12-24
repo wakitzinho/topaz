@@ -17,6 +17,7 @@ vi.mock('../lib/api', () => ({
   listFiles: vi.fn(),
   createFolder: vi.fn(),
   copyNote: vi.fn(),
+  deleteNote: vi.fn(),
   createNote: vi.fn(),
   moveNote: vi.fn(),
   logout: vi.fn(),

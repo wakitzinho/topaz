@@ -14,10 +14,11 @@ import {
   FolderInput,
   PenLine,
   Plus,
+  Trash2,
 } from 'lucide-react';
 import { fileOperationErrorMessage, listFiles } from '../lib/api';
 import { useBookmarkStore } from '../lib/bookmarks';
-import { useCopyNote, useMoveNote } from '../lib/hooks';
+import { useCopyNote, useDeleteNote, useMoveNote } from '../lib/hooks';
 import {
   displayEntryName,
   fileName,
@@ -27,7 +28,7 @@ import {
 } from '../lib/routes';
 import type { FileEntry } from '../lib/types';
 import { EmptyState } from './EmptyState';
-import { MoveDialog, RenameDialog } from './FileDialogs';
+import { DeleteNoteDialog, MoveDialog, RenameDialog } from './FileDialogs';
 
 interface FileTreeProps {
   vault: string;
@@ -36,6 +37,7 @@ interface FileTreeProps {
   creating: boolean;
   onOpenNote?: (path: string, newTab?: boolean) => void;
   onPathMoved?: (from: string, to: string) => void;
+  onPathDeleted?: (path: string) => void;
 }
 
 const EMPTY_BOOKMARKS: string[] = [];
@@ -47,7 +49,7 @@ interface ContextMenuState {
 }
 
 interface FileDialogState {
-  type: 'rename' | 'move';
+  type: 'rename' | 'move' | 'delete';
   path: string;
 }
 
@@ -90,6 +92,7 @@ export function FileTree({
   creating,
   onOpenNote,
   onPathMoved,
+  onPathDeleted,
 }: FileTreeProps) {
   const navigate = useNavigate();
 
@@ -107,6 +110,7 @@ export function FileTree({
 
   const moveMutation = useMoveNote(vault, onPathMoved, activePath);
   const copyMutation = useCopyNote(vault);
+  const deleteMutation = useDeleteNote(vault, onPathDeleted);
 
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
   const [dialog, setDialog] = useState<FileDialogState | null>(null);
@@ -159,6 +163,14 @@ export function FileTree({
       }
     },
     [copyMutation],
+  );
+
+  const deleteFile = useCallback(
+    async (path: string) => {
+      setOperationError(null);
+      await deleteMutation.mutateAsync(path);
+    },
+    [deleteMutation],
   );
 
   const handlers = useMemo<TreeHandlers>(
@@ -330,6 +342,11 @@ export function FileTree({
             closeMenu();
             setDialog({ type: 'move', path });
           }}
+          onDelete={() => {
+            const path = menu.path;
+            closeMenu();
+            setDialog({ type: 'delete', path });
+          }}
           onToggleBookmark={() => {
             toggleBookmark(vault, menu.path);
             closeMenu();
@@ -353,6 +370,14 @@ export function FileTree({
           onClose={() => setDialog(null)}
         />
       ) : null}
+
+      {dialog?.type === 'delete' ? (
+        <DeleteNoteDialog
+          path={dialog.path}
+          onDelete={deleteFile}
+          onClose={() => setDialog(null)}
+        />
+      ) : null}
     </div>
   );
 }
@@ -365,6 +390,7 @@ interface FileContextMenuProps {
   onRename: () => void;
   onCopy: () => void;
   onMove: () => void;
+  onDelete: () => void;
   onToggleBookmark: () => void;
 }
 
@@ -376,6 +402,7 @@ function FileContextMenu({
   onRename,
   onCopy,
   onMove,
+  onDelete,
   onToggleBookmark,
 }: FileContextMenuProps) {
   const menuRef = useRef<HTMLDivElement>(null);
@@ -422,7 +449,7 @@ function FileContextMenu({
   }
 
   const left = Math.max(8, Math.min(menu.x, window.innerWidth - 232));
-  const top = Math.max(8, Math.min(menu.y, window.innerHeight - 208));
+  const top = Math.max(8, Math.min(menu.y, window.innerHeight - 250));
 
   return createPortal(
     <div
@@ -458,6 +485,16 @@ function FileContextMenu({
           fill={bookmarked ? 'currentColor' : 'none'}
         />
         {bookmarked ? 'remove bookmark' : 'bookmark'}
+      </button>
+      <div className="topaz-menu-separator" role="separator" />
+      <button
+        type="button"
+        role="menuitem"
+        className="topaz-menu-item topaz-menu-item-danger"
+        onClick={onDelete}
+      >
+        <Trash2 size={15} aria-hidden="true" />
+        delete note
       </button>
     </div>,
     document.body,

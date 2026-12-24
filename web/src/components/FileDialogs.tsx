@@ -286,6 +286,74 @@ export function MoveDialog({ vault, path, onMove, onClose }: MoveDialogProps) {
   );
 }
 
+interface DeleteNoteDialogProps {
+  path: string;
+  onDelete: (path: string) => Promise<void>;
+  onClose: () => void;
+}
+
+export function DeleteNoteDialog({ path, onDelete, onClose }: DeleteNoteDialogProps) {
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSubmitting(true);
+    setError(null);
+    try {
+      await onDelete(path);
+      onClose();
+    } catch (err) {
+      setError(fileOperationErrorMessage(err, 'could not delete note'));
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <Modal onClose={submitting ? undefined : onClose} labelledBy="delete-note-title">
+      <div className="topaz-dialog-panel">
+        <DialogCloseButton
+          label="close delete dialog"
+          onClose={onClose}
+          disabled={submitting}
+        />
+        <h2 id="delete-note-title" className="pr-8 text-[15px] font-semibold text-primary">
+          Delete note
+        </h2>
+        <p className="mt-1 text-[12px] text-secondary">
+          Delete {fileName(path)}? This removes the file from the vault and cannot be undone.
+        </p>
+        <form className="mt-5" onSubmit={handleSubmit} noValidate>
+          {error ? (
+            <p role="alert" className="mb-3 text-[12px] text-danger">
+              {error}
+            </p>
+          ) : null}
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              className="topaz-btn topaz-btn-ghost h-8"
+              onClick={onClose}
+              disabled={submitting}
+              data-autofocus
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="topaz-btn topaz-btn-danger h-8 min-w-[82px]"
+              disabled={submitting}
+            >
+              {submitting ? 'Deleting…' : 'Delete'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </Modal>
+  );
+}
+
 interface NewFolderDialogProps {
   vault: string;
   onClose: () => void;

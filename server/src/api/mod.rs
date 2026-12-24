@@ -1,7 +1,10 @@
 pub mod notes;
 pub mod vaults;
 
-use axum::extract::DefaultBodyLimit;
+use axum::extract::{DefaultBodyLimit, Request};
+use axum::http::{header, HeaderValue};
+use axum::middleware::{self, Next};
+use axum::response::Response;
 use axum::routing::{get, post};
 use axum::Router;
 use tower_http::trace::TraceLayer;
@@ -59,8 +62,27 @@ pub fn build_router(state: AppState) -> Router {
         .route("/healthz", get(healthz))
         .nest("/api", api)
         .fallback_service(static_files)
+        .layer(middleware::from_fn(cache_headers))
         .layer(TraceLayer::new_for_http())
         .with_state(state)
+}
+
+/// Keep the SPA shell and API fresh after container rebuilds while letting
+/// hashed Vite assets be cached forever.
+async fn cache_headers(req: Request, next: Next) -> Response {
+    let path = req.uri().path().to_string();
+    let mut response = next.run(req).await;
+    let directive = if path.starts_with("/api/") {
+        "no-store"
+    } else if path.starts_with("/assets/") {
+        "public, max-age=31536000, immutable"
+    } else {
+        "no-cache, max-age=0, must-revalidate"
+    };
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static(directive));
+    response
 }
 
 async fn healthz() -> axum::Json<serde_json::Value> {

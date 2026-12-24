@@ -3,9 +3,11 @@ import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import type { Decoration } from '@codemirror/view';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
+import { ensureSyntaxTree } from '@codemirror/language';
 import {
   buildLivePreviewDecorations,
   calloutMeta,
+  handleMarkdownEnter,
   livePreview,
   parseFrontmatter,
   resolveAttachmentSrc,
@@ -249,7 +251,34 @@ describe('live preview decorations', () => {
     expect(widgetsOfKind(doc, 'FrontmatterWidget')).toHaveLength(0);
   });
 
-  it('mounts in a live EditorView with block widgets and reveals source on selection', () => {
+  it('renders everything while unfocused, then reveals source on the focused line', () => {
+    const doc = '**bold** text\n\n| 1 | 2 |\n| --- | --- |\n| yo | 2 |';
+    // Cursor parked on line 1, but editor is not focused: still fully rendered.
+    const state = EditorState.create({
+      doc,
+      selection: { anchor: 2 },
+      extensions: [markdown({ base: markdownLanguage, addKeymap: false })],
+    });
+    const tree = markdownLanguage.parser.parse(doc);
+    const unfocused = buildLivePreviewDecorations(state, tree, { focused: false });
+    const hiddenUnfocused: string[] = [];
+    const iterU = unfocused.iter();
+    while (iterU.value) {
+      const spec = iterU.value.spec as { class?: string; widget?: unknown };
+      if (!spec.class && !spec.widget) {
+        hiddenUnfocused.push(doc.slice(iterU.from, iterU.to));
+      }
+      iterU.next();
+    }
+    expect(hiddenUnfocused).toContain('**');
+    expect(widgetsOfKind(doc, 'TableWidget', 2, { focused: false })).toHaveLength(1);
+
+    // Focused on line 1: its markers reveal; the table stays rendered.
+    expect(hiddenRanges(doc, 2, { focused: true })).not.toContain('**');
+    expect(widgetsOfKind(doc, 'TableWidget', 2, { focused: true })).toHaveLength(1);
+  });
+
+  it('mounts in a live EditorView with block widgets and reveals source when focused', async () => {
     const parent = document.createElement('div');
     document.body.appendChild(parent);
     const doc = [
@@ -290,8 +319,16 @@ describe('live preview decorations', () => {
       expect(parent.querySelector('.cm-callout')).toBeTruthy();
       expect(parent.querySelector('.cm-callout-label')).toBeTruthy();
 
-      // Moving the cursor into the table swaps the widget for raw source.
+      // Moving the selection while the editor is unfocused still renders
+      // everything (the stored cursor must not reveal raw source).
       const cellAt = doc.indexOf('| yo |');
+      view.dispatch({ selection: { anchor: cellAt } });
+      expect(parent.querySelector('.cm-table-widget')).toBeTruthy();
+
+      // Focusing the editor and moving the cursor into the table swaps the
+      // widget for raw source on that active block.
+      view.focus();
+      await new Promise((resolve) => setTimeout(resolve, 30));
       view.dispatch({ selection: { anchor: cellAt } });
       expect(parent.querySelector('.cm-table-widget')).toBeNull();
       expect(parent.querySelector('.cm-table-source-line')).toBeTruthy();
@@ -304,6 +341,58 @@ describe('live preview decorations', () => {
       view.destroy();
       parent.remove();
     }
+  });
+});
+
+describe('handleMarkdownEnter', () => {
+  function runEnter(doc: string) {
+    const parent = document.createElement('div');
+    document.body.appendChild(parent);
+    const state = EditorState.create({
+      doc,
+      selection: { anchor: doc.length },
+      extensions: [markdown({ base: markdownLanguage, addKeymap: false })],
+    });
+    ensureSyntaxTree(state, doc.length, 1000);
+    const view = new EditorView({ state, parent });
+    try {
+      const handled = handleMarkdownEnter(view);
+      return {
+        handled,
+        doc: view.state.doc.toString(),
+        cursor: view.state.selection.main.head,
+      };
+    } finally {
+      view.destroy();
+      parent.remove();
+    }
+  }
+
+  it('keeps a typed bullet marker and starts the next item', () => {
+    expect(runEnter('-')).toMatchObject({ handled: true, doc: '- \n- ', cursor: 5 });
+    expect(runEnter('- ')).toMatchObject({ handled: true, doc: '- \n- ', cursor: 5 });
+  });
+
+  it('keeps a typed ordered marker and numbers the next item', () => {
+    expect(runEnter('1.')).toMatchObject({ handled: true, doc: '1. \n2. ', cursor: 7 });
+    expect(runEnter('1. ')).toMatchObject({ handled: true, doc: '1. \n2. ', cursor: 7 });
+    expect(runEnter('9)')).toMatchObject({ handled: true, doc: '9) \n10) ', cursor: 8 });
+  });
+
+  it('continues normal list items with content', () => {
+    expect(runEnter('- item')).toMatchObject({ handled: true, doc: '- item\n- ' });
+    expect(runEnter('1. item')).toMatchObject({ handled: true, doc: '1. item\n2. ' });
+  });
+
+  it('keeps a typed blockquote marker and starts the next quoted line', () => {
+    expect(runEnter('> ')).toMatchObject({ handled: true, doc: '> \n> ' });
+    expect(runEnter('> quote')).toMatchObject({ handled: true, doc: '> quote\n> ' });
+  });
+
+  it('exits a list when Enter is pressed twice on an empty item', () => {
+    const result = runEnter('- item\n- ');
+    expect(result.handled).toBe(true);
+    expect(result.doc).toBe('- item\n');
   });
 });
 
@@ -329,6 +418,34 @@ describe('live preview helpers', () => {
     expect(parseFrontmatter('---\na: 1\n---\nbody')?.entries).toHaveLength(1);
     expect(parseFrontmatter('# Heading\n---\nnot frontmatter')).toBeNull();
     expect(parseFrontmatter('---\nunclosed: true\nbody')).toBeNull();
+  });
+
+  it('keeps fresh list markers on Enter so typing 1. or - does not erase them', () => {
+    const enter = (doc: string) => {
+      const parent = document.createElement('div');
+      document.body.appendChild(parent);
+      const view = new EditorView({
+        parent,
+        state: EditorState.create({
+          doc,
+          selection: { anchor: doc.length },
+          extensions: [markdown({ base: markdownLanguage, addKeymap: false })],
+        }),
+      });
+      ensureSyntaxTree(view.state, doc.length, 1000);
+      const handled = handleMarkdownEnter(view);
+      const after = view.state.doc.toString();
+      view.destroy();
+      parent.remove();
+      return { handled, after };
+    };
+
+    expect(enter('1.')).toEqual({ handled: true, after: '1. \n2. ' });
+    expect(enter('1. ')).toEqual({ handled: true, after: '1. \n2. ' });
+    expect(enter('-')).toEqual({ handled: true, after: '- \n- ' });
+    expect(enter('- ')).toEqual({ handled: true, after: '- \n- ' });
+    expect(enter('- item').after).toBe('- item\n- ');
+    expect(enter('1. item').after).toBe('1. item\n2. ');
   });
 
   it('resolves attachment targets relative to the note, clamped to the vault', () => {

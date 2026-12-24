@@ -26,6 +26,7 @@ interface SidebarProps {
   activePath: string | null;
   onOpenNote: (path: string, newTab?: boolean) => void;
   onPathMoved: (from: string, to: string) => void;
+  onPathDeleted?: (path: string) => void;
   onCreateNote: () => void;
   creating: boolean;
   createError: string | null;
@@ -40,6 +41,7 @@ export function Sidebar({
   activePath,
   onOpenNote,
   onPathMoved,
+  onPathDeleted,
   onCreateNote,
   creating,
   createError,
@@ -149,6 +151,7 @@ export function Sidebar({
             activePath={activePath}
             onOpenNote={onOpenNote}
             onPathMoved={onPathMoved}
+            onPathDeleted={onPathDeleted}
             onCreateNote={onCreateNote}
             creating={creating}
           />

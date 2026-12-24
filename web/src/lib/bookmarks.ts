@@ -5,6 +5,7 @@ interface BookmarkState {
   byVault: Record<string, string[]>;
   toggleBookmark: (vault: string, path: string) => void;
   moveBookmark: (vault: string, from: string, to: string) => void;
+  removeBookmark: (vault: string, path: string) => void;
 }
 
 export const useBookmarkStore = create<BookmarkState>()(
@@ -25,6 +26,14 @@ export const useBookmarkStore = create<BookmarkState>()(
           if (!current.includes(from)) return state;
           const next = Array.from(new Set(current.map((item) => (item === from ? to : item))));
           return { byVault: { ...state.byVault, [vault]: next } };
+        }),
+      removeBookmark: (vault, path) =>
+        set((state) => {
+          const current = state.byVault[vault] ?? [];
+          if (!current.includes(path)) return state;
+          return {
+            byVault: { ...state.byVault, [vault]: current.filter((item) => item !== path) },
+          };
         }),
     }),
     {

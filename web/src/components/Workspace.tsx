@@ -342,6 +342,14 @@ function Workspace({ vault, notePath }: WorkspaceProps) {
     [navigate, notePath, vault, visibleTabs],
   );
 
+  const handlePathDeleted = useCallback(
+    (path: string) => {
+      closeTab(path);
+      setTabs((current) => current.filter((item) => item !== path));
+    },
+    [closeTab],
+  );
+
   useEffect(() => {
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
       if (event.altKey && event.key === 'ArrowLeft') {
@@ -454,6 +462,7 @@ function Workspace({ vault, notePath }: WorkspaceProps) {
         activePath={notePath}
         onOpenNote={openNote}
         onPathMoved={handlePathMoved}
+        onPathDeleted={handlePathDeleted}
         onCreateNote={createNote}
         creating={creatingNote}
         createError={createError}

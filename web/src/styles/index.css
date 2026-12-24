@@ -630,6 +630,15 @@
   color: var(--text-primary);
 }
 
+.topaz-menu-item-danger {
+  color: var(--danger);
+}
+
+.topaz-menu-item-danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  color: var(--danger);
+}
+
 .topaz-menu-separator {
   height: 1px;
   margin: 4px 5px;

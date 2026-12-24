@@ -138,6 +138,10 @@ export function createNote(
   });
 }
 
+export function deleteNote(vault: string, path: string): Promise<void> {
+  return request<void>(noteQuery(vault, path), { method: 'DELETE' });
+}
+
 export function createFolder(vault: string, path: string): Promise<FolderResponse> {
   return request<FolderResponse>(`/api/vaults/${encodeURIComponent(vault)}/folders`, {
     method: 'POST',

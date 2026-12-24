@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { ApiError, copyNote, createNote, logout, moveNote } from './api';
-import { getNoteDraft } from './noteDrafts';
+import { ApiError, copyNote, createNote, deleteNote, logout, moveNote } from './api';
+import { clearNoteDraft, getNoteDraft } from './noteDrafts';
 import { registerMovedNotePath } from './noteMoves';
 import { copyPathFor, noteTitleFromPath, untitledPath } from './routes';
 import { useBookmarkStore } from './bookmarks';
@@ -106,6 +106,21 @@ export function useCopyNote(vault: string) {
     onSuccess: (note) => {
       queryClient.setQueryData(['note', vault, note.path], note);
       invalidateVaultFiles(queryClient, vault);
+    },
+  });
+}
+
+export function useDeleteNote(vault: string, onDeleted?: (path: string) => void) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (path: string) => deleteNote(vault, path),
+    onSuccess: (_result, path) => {
+      queryClient.removeQueries({ queryKey: ['note', vault, path], exact: true });
+      clearNoteDraft(vault, path);
+      useBookmarkStore.getState().removeBookmark(vault, path);
+      invalidateVaultFiles(queryClient, vault);
+      onDeleted?.(path);
     },
   });
 }

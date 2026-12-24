@@ -1,7 +1,15 @@
-import { EditorState, RangeSet, RangeSetBuilder, StateField } from '@codemirror/state';
+import {
+  EditorState,
+  Prec,
+  RangeSet,
+  RangeSetBuilder,
+  StateEffect,
+  StateField,
+} from '@codemirror/state';
 import type { Extension } from '@codemirror/state';
 import { Decoration, EditorView, WidgetType, keymap } from '@codemirror/view';
 import { syntaxTree } from '@codemirror/language';
+import { insertNewlineContinueMarkupCommand } from '@codemirror/lang-markdown';
 import type { SyntaxNode, Tree } from '@lezer/common';
 
 /**
@@ -18,6 +26,13 @@ import type { SyntaxNode, Tree } from '@lezer/common';
 export interface LivePreviewOptions {
   /** Resolve an attachment/link target to a URL the editor can load. */
   resolveImageSrc?: (target: string) => string | undefined;
+  /**
+   * Whether the editor currently has focus. Syntax is only revealed on the
+   * cursor line while focused; an unfocused editor renders everything so a
+   * freshly opened note never shows raw markup for its first line/table.
+   * Defaults to true when building decorations directly.
+   */
+  focused?: boolean;
 }
 
 interface RangeLike {
@@ -659,15 +674,22 @@ export function buildLivePreviewDecorations(
     return out;
   };
 
-  /* Active (source-visible) lines: any line touched by a selection range. */
+  /* Active (source-visible) lines: any line touched by a selection range,
+     but only while the editor is actually focused. On open (or after clicking
+     away) the whole document renders as markdown instead of showing source
+     for whichever line happens to hold the default cursor. */
+  const focused = options.focused ?? true;
   const activeLines = new Set<number>();
-  for (const range of state.selection.ranges) {
-    const first = doc.lineAt(range.from).number;
-    const last = doc.lineAt(range.to).number;
-    for (let n = first; n <= last; n += 1) activeLines.add(n);
+  if (focused) {
+    for (const range of state.selection.ranges) {
+      const first = doc.lineAt(range.from).number;
+      const last = doc.lineAt(range.to).number;
+      for (let n = first; n <= last; n += 1) activeLines.add(n);
+    }
   }
   const lineActive = (pos: number): boolean => activeLines.has(doc.lineAt(pos).number);
   const blockActive = (from: number, to: number): boolean =>
+    focused &&
     state.selection.ranges.some((range) => rangesIntersect(from, to, range.from, range.to));
 
   const frontmatter = parseFrontmatter(text);
@@ -1258,37 +1280,138 @@ function indentListLines(view: EditorView, direction: 1 | -1): boolean {
   return true;
 }
 
-export const livePreviewKeymap = keymap.of([
-  { key: 'Mod-b', run: (view) => toggleWrap(view, '**') },
-  { key: 'Mod-i', run: (view) => toggleWrap(view, '*') },
-  { key: 'Mod-Enter', run: toggleTaskOnCursorLine },
-  { key: 'Tab', run: (view) => indentListLines(view, 1) },
-  { key: 'Shift-Tab', run: (view) => indentListLines(view, -1) },
-]);
+const continueMarkup = insertNewlineContinueMarkupCommand({ nonTightLists: false });
+const EMPTY_LIST_LINE_RE = /^(\s*)([-*+]|\d+[.)])([ \t]*)$/;
+const LIST_LINE_START_RE = /^\s*(?:[-*+]|\d+[.)])(?:[ \t]+|$)/;
+const EMPTY_QUOTE_LINE_RE = /^(\s*>+)([ \t]*)$/;
+const QUOTE_LINE_START_RE = /^\s*>/;
+
+/**
+ * Enter handling for markdown. CodeMirror's stock command deletes a list
+ * marker when Enter is pressed on an empty item, which makes typing `1.` or
+ * `-` followed by Enter erase what you just typed. For a fresh marker-only
+ * line we keep the marker and start the next list item instead; normal
+ * continuation and exiting a list after content still go through CodeMirror.
+ */
+export function handleMarkdownEnter(view: EditorView): boolean {
+  const { state } = view;
+  const { main } = state.selection;
+  if (!main.empty || state.selection.ranges.length !== 1) return continueMarkup(view);
+  const line = state.doc.lineAt(main.head);
+
+  const marker = EMPTY_LIST_LINE_RE.exec(line.text);
+  if (marker) {
+    const markerEnd = line.from + marker[1].length + marker[2].length;
+    if (main.head < markerEnd) return continueMarkup(view);
+    const prev = line.number > 1 ? state.doc.line(line.number - 1) : null;
+    const prevIsList = prev !== null && LIST_LINE_START_RE.test(prev.text);
+    if (prevIsList) {
+      const prevBody = prev!.text.replace(LIST_LINE_START_RE, '');
+      if (prevBody.trim().length > 0) {
+        // Enter on an empty item after content: standard list exit.
+        return continueMarkup(view);
+      }
+      // Repeated Enter on empty items: clear this line's marker to a blank line.
+      view.dispatch({
+        changes: { from: line.from, to: line.to, insert: '' },
+        selection: { anchor: line.from },
+        scrollIntoView: true,
+        userEvent: 'input',
+      });
+      return true;
+    }
+    const indent = marker[1];
+    const rawMarker = marker[2];
+    const hasSpace = marker[3].length > 0;
+    const ordered = /^(\d+)([.)])$/.exec(rawMarker);
+    const nextMarker = ordered ? `${Number(ordered[1]) + 1}${ordered[2]}` : rawMarker;
+    const insert = `${hasSpace ? '' : ' '}\n${indent}${nextMarker} `;
+    view.dispatch({
+      changes: { from: line.to, insert },
+      selection: { anchor: line.to + insert.length },
+      scrollIntoView: true,
+      userEvent: 'input',
+    });
+    return true;
+  }
+
+  const quote = EMPTY_QUOTE_LINE_RE.exec(line.text);
+  if (quote) {
+    const markerEnd = line.from + quote[1].length;
+    if (main.head >= markerEnd) {
+      const prev = line.number > 1 ? state.doc.line(line.number - 1) : null;
+      if (!prev || !QUOTE_LINE_START_RE.test(prev.text)) {
+        const prefix = quote[1].replace(/[ \t]+$/, '');
+        const insert = `\n${prefix} `;
+        view.dispatch({
+          changes: { from: line.to, insert },
+          selection: { anchor: line.to + insert.length },
+          scrollIntoView: true,
+          userEvent: 'input',
+        });
+        return true;
+      }
+    }
+  }
+
+  return continueMarkup(view);
+}
+
+export const livePreviewKeymap = Prec.highest(
+  keymap.of([
+    { key: 'Mod-b', run: (view) => toggleWrap(view, '**') },
+    { key: 'Mod-i', run: (view) => toggleWrap(view, '*') },
+    { key: 'Mod-Enter', run: toggleTaskOnCursorLine },
+    { key: 'Enter', run: handleMarkdownEnter },
+    { key: 'Tab', run: (view) => indentListLines(view, 1) },
+    { key: 'Shift-Tab', run: (view) => indentListLines(view, -1) },
+  ]),
+);
 
 /* ------------------------------------------------------------------ */
 /* Extension                                                           */
 /* ------------------------------------------------------------------ */
 
+const setFocused = StateEffect.define<boolean>();
+
 export function livePreview(options: LivePreviewOptions = {}): Extension {
-  // Decorations live in a StateField rather than a ViewPlugin: CodeMirror
+  const focusedField = StateField.define<boolean>({
+    create: () => false,
+    update(value, tr) {
+      for (const effect of tr.effects) {
+        if (effect.is(setFocused)) return effect.value;
+      }
+      return value;
+    },
+  });
+
+  // Decorations live in StateFields rather than a ViewPlugin: CodeMirror
   // only allows state fields to replace line breaks / emit block widgets,
   // which the table, horizontal-rule and frontmatter widgets need.
   const decorations = StateField.define<RangeSet<Decoration>>({
     create(state) {
-      return buildLivePreviewDecorations(state, syntaxTree(state), options);
+      return buildLivePreviewDecorations(state, syntaxTree(state), {
+        ...options,
+        focused: state.field(focusedField),
+      });
     },
     update(value, tr) {
       const tree = syntaxTree(tr.state);
       const selectionChanged =
         tr.selection !== undefined || tr.startState.selection !== tr.state.selection;
-      if (tr.docChanged || selectionChanged || tree !== syntaxTree(tr.startState)) {
-        return buildLivePreviewDecorations(tr.state, tree, options);
+      const focused = tr.state.field(focusedField);
+      const focusChanged = tr.startState.field(focusedField) !== focused;
+      if (tr.docChanged || selectionChanged || focusChanged || tree !== syntaxTree(tr.startState)) {
+        return buildLivePreviewDecorations(tr.state, tree, { ...options, focused });
       }
       return value;
     },
     provide: (field) => EditorView.decorations.from(field),
   });
+
+  const focusEffect = EditorView.focusChangeEffect.of((_state, focusing) =>
+    setFocused.of(focusing),
+  );
 
   const openLinks = EditorView.domEventHandlers({
     click(event) {
@@ -1303,5 +1426,5 @@ export function livePreview(options: LivePreviewOptions = {}): Extension {
     },
   });
 
-  return [decorations, livePreviewKeymap, openLinks];
+  return [focusedField, focusEffect, decorations, livePreviewKeymap, openLinks];
 }

@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { FileTree } from './FileTree';
-import { copyNote, listFiles, moveNote } from '../lib/api';
+import { copyNote, deleteNote, listFiles, moveNote } from '../lib/api';
 import { useBookmarkStore } from '../lib/bookmarks';
 import type { FilesResponse, Note } from '../lib/types';
 
@@ -21,6 +21,7 @@ vi.mock('../lib/api', () => {
     listFiles: vi.fn(),
     moveNote: vi.fn(),
     copyNote: vi.fn(),
+    deleteNote: vi.fn(),
     createNote: vi.fn(),
     logout: vi.fn(),
     fileOperationErrorMessage: vi.fn((_error: unknown, fallback: string) => fallback),
@@ -30,6 +31,7 @@ vi.mock('../lib/api', () => {
 const mockedListFiles = vi.mocked(listFiles);
 const mockedMoveNote = vi.mocked(moveNote);
 const mockedCopyNote = vi.mocked(copyNote);
+const mockedDeleteNote = vi.mocked(deleteNote);
 
 function LocationProbe() {
   const location = useLocation();
@@ -39,6 +41,7 @@ function LocationProbe() {
 interface RenderOptions {
   onOpenNote?: (path: string, newTab?: boolean) => void;
   onPathMoved?: (from: string, to: string) => void;
+  onPathDeleted?: (path: string) => void;
 }
 
 function renderTree(activePath: string | null = null, options: RenderOptions = {}) {
@@ -53,6 +56,7 @@ function renderTree(activePath: string | null = null, options: RenderOptions = {
           activePath={activePath}
           onOpenNote={options.onOpenNote}
           onPathMoved={options.onPathMoved}
+          onPathDeleted={options.onPathDeleted}
           onCreateNote={() => undefined}
           creating={false}
         />
@@ -95,6 +99,8 @@ beforeEach(() => {
   });
   mockedCopyNote.mockReset();
   mockedCopyNote.mockResolvedValue(note('alpha-copy.md', 'alpha'));
+  mockedDeleteNote.mockReset();
+  mockedDeleteNote.mockResolvedValue(undefined);
   useBookmarkStore.setState({ byVault: {} });
 });
 
@@ -178,6 +184,7 @@ describe('FileTree', () => {
       'make a copy',
       'move file to',
       'bookmark',
+      'delete note',
     ]);
   });
 
@@ -222,6 +229,27 @@ describe('FileTree', () => {
         path: 'alpha.md',
         targetPath: 'alpha-copy.md',
       });
+    });
+  });
+
+  it('deletes a note after confirmation from the context menu', async () => {
+    const user = userEvent.setup();
+    const onPathDeleted = vi.fn();
+    renderTree(null, { onPathDeleted });
+    const alpha = await screen.findByRole('treeitem', { name: /alpha/ });
+    await user.pointer({ keys: '[MouseRight]', target: alpha });
+    await user.click(screen.getByRole('menuitem', { name: 'delete note' }));
+
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/Delete alpha\.md/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+
+    await waitFor(() => {
+      expect(mockedDeleteNote).toHaveBeenCalledWith('main', 'alpha.md');
+    });
+    expect(onPathDeleted).toHaveBeenCalledWith('alpha.md');
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
   });
 
