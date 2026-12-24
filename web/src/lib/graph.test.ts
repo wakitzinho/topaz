@@ -2,14 +2,16 @@ import { describe, expect, it } from 'vitest';
 import {
   buildVisibleGraph,
   colorForNode,
+  colorForTag,
   DEFAULT_GRAPH_SETTINGS,
   labelOpacity,
   matchesColorGroup,
   matchesSearch,
   nodeBaseRadius,
   normalizeGraphSettings,
+  tagMatchesGroup,
 } from './graph';
-import type { GraphData, GraphSettings } from './graph';
+import type { GraphData, GraphNode, GraphSettings } from './graph';
 
 const sampleData: GraphData = {
   nodes: [
@@ -141,8 +143,59 @@ describe('color groups', () => {
     expect(matchesColorGroup(tag, 'tag:#work')).toBe(true);
     expect(matchesColorGroup(alpha, 'path:alpha')).toBe(true);
     expect(matchesColorGroup(alpha, 'file:alp')).toBe(true);
-    expect(matchesColorGroup(alpha, 'alpha')).toBe(true);
+    // A plain query is a tag name, not a file/path substring.
+    expect(matchesColorGroup(alpha, 'alpha')).toBe(false);
+    expect(matchesColorGroup(alpha, 'Alpha.md')).toBe(false);
+    expect(matchesColorGroup(alpha, 'work')).toBe(true);
+    expect(matchesColorGroup(alpha, '#WORK')).toBe(true);
+    expect(matchesColorGroup(tag, 'work')).toBe(true);
     expect(matchesColorGroup(alpha, '   ')).toBe(false);
+  });
+
+  it('does not color notes whose path or title merely contains a tag query', () => {
+    const openWeights: GraphNode = {
+      id: 'open-source/The rise of open-weights.md',
+      label: 'The rise of open-weights',
+      kind: 'note',
+      path: 'open-source/The rise of open-weights.md',
+      tags: [],
+    };
+    const tagged: GraphNode = {
+      id: 'mistral/france.md',
+      label: 'The sudden rise of the french',
+      kind: 'note',
+      path: 'mistral/france.md',
+      tags: ['open'],
+    };
+    const groups = [{ query: 'open', color: '#813d9c' }];
+    expect(matchesColorGroup(openWeights, 'open')).toBe(false);
+    expect(colorForNode(openWeights, groups)).toBeNull();
+    expect(matchesColorGroup(tagged, 'open')).toBe(true);
+    expect(colorForNode(tagged, groups)).toBe('#813d9c');
+  });
+
+  it('matches tag pills with plain names and prefixed queries', () => {
+    expect(tagMatchesGroup('work', 'work')).toBe(true);
+    expect(tagMatchesGroup('work', '#work')).toBe(true);
+    expect(tagMatchesGroup('work', 'tag:work')).toBe(true);
+    expect(tagMatchesGroup('work', 'tag:#work')).toBe(true);
+    expect(tagMatchesGroup('work', 'WORK')).toBe(true);
+    expect(tagMatchesGroup('work', 'play')).toBe(false);
+    expect(tagMatchesGroup('work', 'path:work')).toBe(false);
+    expect(tagMatchesGroup('work', 'file:work')).toBe(false);
+    expect(tagMatchesGroup('work', '   ')).toBe(false);
+
+    expect(
+      colorForTag('work', [
+        { query: 'play', color: '#111111' },
+        { query: 'work', color: '#222222' },
+        { query: 'tag:#work', color: '#333333' },
+      ]),
+    ).toBe('#222222');
+    expect(colorForTag('work', [{ query: 'tag:#work', color: '#333333' }])).toBe(
+      '#333333',
+    );
+    expect(colorForTag('work', [])).toBeNull();
   });
 
   it('uses the first matching group color', () => {
@@ -151,7 +204,7 @@ describe('color groups', () => {
       colorForNode(alpha, [
         { query: 'tag:#play', color: '#111111' },
         { query: 'tag:#work', color: '#222222' },
-        { query: 'alpha', color: '#333333' },
+        { query: 'path:alpha', color: '#333333' },
       ]),
     ).toBe('#222222');
     expect(colorForNode(alpha, [])).toBeNull();

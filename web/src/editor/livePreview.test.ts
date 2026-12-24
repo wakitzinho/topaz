@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { EditorState } from '@codemirror/state';
+import { Compartment, EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import type { Decoration } from '@codemirror/view';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
@@ -219,6 +219,56 @@ describe('live preview decorations', () => {
 
     const highlight = summaries.find((e) => e.kind === 'cm-highlight');
     expect(FULL_DOC.slice(highlight!.from, highlight!.to)).toBe('marked');
+  });
+
+  it('colors tags with the matching group color', () => {
+    const colored = summarize(FULL_DOC, FULL_DOC.length, {
+      resolveTagColor: (tag: string) =>
+        tag === 'project/topaz' ? '#57ab6d' : undefined,
+    });
+    const tag = colored.find((e) => e.kind === 'cm-tag');
+    expect(tag).toBeTruthy();
+    expect(tag!.attributes?.style).toContain('--tag-color: #57ab6d');
+
+    const plain = summarize(FULL_DOC);
+    const plainTag = plain.find((e) => e.kind === 'cm-tag');
+    expect(plainTag!.attributes?.style).toBeUndefined();
+  });
+
+  it('reconfigures tag colors through a compartment without throwing', () => {
+    const parent = document.createElement('div');
+    document.body.appendChild(parent);
+    const compartment = new Compartment();
+    const view = new EditorView({
+      parent,
+      state: EditorState.create({
+        doc: 'hello #work',
+        extensions: [
+          markdown({ base: markdownLanguage, addKeymap: false }),
+          compartment.of(livePreview({ resolveTagColor: () => undefined })),
+        ],
+      }),
+    });
+    try {
+      const before = parent.querySelector('.cm-tag') as HTMLElement | null;
+      expect(before).toBeTruthy();
+      expect(before!.style.getPropertyValue('--tag-color')).toBe('');
+
+      view.dispatch({
+        effects: compartment.reconfigure(
+          livePreview({
+            resolveTagColor: (tag) => (tag === 'work' ? '#57ab6d' : undefined),
+          }),
+        ),
+      });
+
+      const after = parent.querySelector('.cm-tag') as HTMLElement | null;
+      expect(after).toBeTruthy();
+      expect(after!.style.getPropertyValue('--tag-color')).toBe('#57ab6d');
+    } finally {
+      view.destroy();
+      parent.remove();
+    }
   });
 
   it('renders markdown images through the resolver', () => {

@@ -1,16 +1,19 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import {
   ApiError,
   conflictFromError,
   createNote,
   fileOperationErrorMessage,
+  getGraphSettings,
   moveNote,
   putNote,
 } from '../lib/api';
 import { useBookmarkStore } from '../lib/bookmarks';
 import { textStats } from '../lib/format';
+import { colorForTag, normalizeGraphSettings } from '../lib/graph';
+import type { ColorGroup } from '../lib/graph';
 import type { SaveStatus, TextStats } from '../lib/format';
 import { invalidateVaultFiles } from '../lib/hooks';
 import { clearNoteDraft, setNoteDraft } from '../lib/noteDrafts';
@@ -457,10 +460,29 @@ export function NoteEditor({
     [path, vault],
   );
 
+  const graphSettingsQuery = useQuery({
+    queryKey: ['graph-settings', vault],
+    queryFn: () => getGraphSettings(vault),
+    retry: false,
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
+  });
+
+  const colorGroups = useMemo<ColorGroup[]>(
+    () => normalizeGraphSettings(graphSettingsQuery.data).colorGroups,
+    [graphSettingsQuery.data],
+  );
+
+  const resolveTagColor = useCallback(
+    (tag: string) => colorForTag(tag, colorGroups) ?? undefined,
+    [colorGroups],
+  );
+
   const { containerRef, setContent } = useCodeMirror({
     initialDoc: initial.body,
     onChange: handleBodyChange,
     resolveImageSrc,
+    resolveTagColor,
   });
 
   // Flush pending edits when leaving the note (tab switch, close, or rename).

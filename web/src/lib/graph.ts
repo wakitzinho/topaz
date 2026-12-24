@@ -131,19 +131,54 @@ export function matchesSearch(node: GraphNode, search: string): boolean {
   return false;
 }
 
+/** Normalize a tag written with or without leading `#` for comparison. */
+export function normalizeTagName(raw: string): string {
+  return raw.trim().replace(/^#+/, '').trim().toLowerCase();
+}
+
+/**
+ * Does a tag (given without `#`) match a color-group query?
+ *
+ * Accepted forms:
+ * - `tag:#work`, `tag:work` or `#work`: exact tag match (case-insensitive)
+ * - `work`: plain tag name, exact tag match (case-insensitive)
+ * - `path:...` / `file:...`: never matches a tag query
+ *
+ * Path and file matching are opt-in via their prefixes so a plain tag group
+ * (e.g. `open`) cannot accidentally match notes whose path or title contains
+ * that word.
+ */
+export function tagMatchesGroup(tag: string, query: string): boolean {
+  const raw = query.trim();
+  if (!raw) return false;
+  const lower = raw.toLowerCase();
+  if (lower.startsWith('path:') || lower.startsWith('file:')) return false;
+  const name = normalizeTagName(tag);
+  if (!name) return false;
+  if (lower.startsWith('tag:')) {
+    return normalizeTagName(lower.slice(4)) === name;
+  }
+  if (lower.startsWith('#')) {
+    return normalizeTagName(lower) === name;
+  }
+  return normalizeTagName(lower) === name;
+}
+
+/** Color assigned to a tag by the first matching color group, or null. */
+export function colorForTag(tag: string, groups: ColorGroup[]): string | null {
+  for (const group of groups) {
+    if (tagMatchesGroup(tag, group.query)) {
+      return group.color;
+    }
+  }
+  return null;
+}
+
 export function matchesColorGroup(node: GraphNode, query: string): boolean {
   const raw = query.trim();
   if (!raw) return false;
   const lower = raw.toLowerCase();
 
-  if (lower.startsWith('tag:') || lower.startsWith('#')) {
-    const tag = (lower.startsWith('tag:') ? lower.slice(4) : lower.slice(1))
-      .trim()
-      .replace(/^#/, '');
-    if (!tag) return false;
-    if (node.kind === 'tag') return node.label.slice(1).toLowerCase() === tag;
-    return Boolean(node.tags?.some((item) => item.toLowerCase() === tag));
-  }
   if (lower.startsWith('path:')) {
     const fragment = lower.slice(5).trim();
     return Boolean(fragment && node.path?.toLowerCase().includes(fragment));
@@ -152,10 +187,14 @@ export function matchesColorGroup(node: GraphNode, query: string): boolean {
     const fragment = lower.slice(5).trim();
     return Boolean(fragment && node.label.toLowerCase().includes(fragment));
   }
-  return (
-    node.label.toLowerCase().includes(lower) ||
-    Boolean(node.path?.toLowerCase().includes(lower))
-  );
+
+  // Everything else is a tag query: `tag:#work`, `#work` or a plain tag name
+  // like `work`. A plain query must not match file names or paths, otherwise
+  // a group for the `#open` tag also colors every note under `open-source/`.
+  if (node.kind === 'tag') {
+    return tagMatchesGroup(node.label, raw);
+  }
+  return Boolean(node.tags?.some((item) => tagMatchesGroup(item, raw)));
 }
 
 export function colorForNode(node: GraphNode, groups: ColorGroup[]): string | null {

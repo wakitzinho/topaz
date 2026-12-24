@@ -27,6 +27,8 @@ import { isImagePath } from '../lib/attachments';
 export interface LivePreviewOptions {
   /** Resolve an attachment/link target to a URL the editor can load. */
   resolveImageSrc?: (target: string) => string | undefined;
+  /** Resolve a `#tag` (without `#`) to its color group color, if any. */
+  resolveTagColor?: (tag: string) => string | undefined;
   /**
    * Whether the editor currently has focus. Syntax is only revealed on the
    * cursor line while focused; an unfocused editor renders everything so a
@@ -1150,7 +1152,17 @@ export function buildLivePreviewDecorations(
       if (intersectsAny(from, to, regexExclusions) || overlapsOccupied(from, to)) continue;
       if (intersectsAny(from, to, wikilinkRanges)) continue;
       occupied.push({ from, to });
-      mark(from, to, 'cm-tag');
+      const tagColor = options.resolveTagColor?.(tagMatch[2]);
+      mark(
+        from,
+        to,
+        'cm-tag',
+        tagColor && /^#[0-9a-fA-F]{3,8}$/.test(tagColor)
+          ? {
+              style: `--tag-color: ${tagColor}; --tag-bg: color-mix(in srgb, ${tagColor} 18%, transparent)`,
+            }
+          : undefined,
+      );
     }
   }
   void overlapsOccupied;
@@ -1452,7 +1464,10 @@ export function livePreview(options: LivePreviewOptions = {}): Extension {
       const selectionChanged =
         tr.selection !== undefined || tr.startState.selection !== tr.state.selection;
       const focused = tr.state.field(focusedField);
-      const focusChanged = tr.startState.field(focusedField) !== focused;
+      // When the extension is reconfigured (e.g. tag colors change), the new
+      // field does not exist in the start state yet.
+      const previousFocused = tr.startState.field(focusedField, false);
+      const focusChanged = previousFocused !== focused;
       if (tr.docChanged || selectionChanged || focusChanged || tree !== syntaxTree(tr.startState)) {
         return buildLivePreviewDecorations(tr.state, tree, { ...options, focused });
       }

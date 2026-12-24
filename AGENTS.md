@@ -19,6 +19,12 @@ Obsidian-inspired second brain that runs on your own server.
 - SQLite is only an index. It must always be rebuildable by scanning the vault.
 - Licensed AGPL-3.0. Everything here is original code.
 
+## Git workflow
+
+- Always work on the `develop` branch for new features. Create it from `main`
+  if it does not exist (`git checkout -b develop`).
+- Commit after the work is done, before handing back.
+
 ## Non-negotiables
 
 1. **The filesystem is the source of truth.** Never store note content only in

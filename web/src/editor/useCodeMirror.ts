@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react';
 import type { RefObject } from 'react';
-import { EditorState } from '@codemirror/state';
+import { Compartment, EditorState } from '@codemirror/state';
 import {
   EditorView,
   drawSelection,
@@ -108,6 +108,8 @@ interface UseCodeMirrorOptions {
   onChange: (doc: string) => void;
   /** Resolve image/attachment targets to loadable URLs. */
   resolveImageSrc?: (target: string) => string | undefined;
+  /** Resolve a `#tag` (without `#`) to its color group color, if any. */
+  resolveTagColor?: (tag: string) => string | undefined;
 }
 
 export interface CodeMirrorController {
@@ -123,7 +125,9 @@ export function useCodeMirror(options: UseCodeMirrorOptions): CodeMirrorControll
   const initialDocRef = useRef(options.initialDoc);
   const onChangeRef = useRef(options.onChange);
   const resolveImageSrcRef = useRef(options.resolveImageSrc);
+  const resolveTagColorRef = useRef(options.resolveTagColor);
   const suppressChangeRef = useRef(false);
+  const livePreviewCompartmentRef = useRef(new Compartment());
 
   useEffect(() => {
     onChangeRef.current = options.onChange;
@@ -132,6 +136,20 @@ export function useCodeMirror(options: UseCodeMirrorOptions): CodeMirrorControll
   useEffect(() => {
     resolveImageSrcRef.current = options.resolveImageSrc;
   }, [options.resolveImageSrc]);
+
+  useEffect(() => {
+    resolveTagColorRef.current = options.resolveTagColor;
+    const view = viewRef.current;
+    if (!view) return;
+    view.dispatch({
+      effects: livePreviewCompartmentRef.current.reconfigure(
+        livePreview({
+          resolveImageSrc: (target) => resolveImageSrcRef.current?.(target),
+          resolveTagColor: (tag) => resolveTagColorRef.current?.(tag),
+        }),
+      ),
+    });
+  }, [options.resolveTagColor]);
 
   useEffect(() => {
     const parent = containerRef.current;
@@ -149,9 +167,12 @@ export function useCodeMirror(options: UseCodeMirrorOptions): CodeMirrorControll
         highlightSelectionMatches(),
         // GFM base so tables, task lists and strikethrough parse as such.
         markdown({ base: markdownLanguage }),
-        livePreview({
-          resolveImageSrc: (target) => resolveImageSrcRef.current?.(target),
-        }),
+        livePreviewCompartmentRef.current.of(
+          livePreview({
+            resolveImageSrc: (target) => resolveImageSrcRef.current?.(target),
+            resolveTagColor: (tag) => resolveTagColorRef.current?.(tag),
+          }),
+        ),
         syntaxHighlighting(topazHighlight),
         topazTheme,
         EditorView.updateListener.of((update) => {
