@@ -10,10 +10,11 @@ import {
   keymap,
 } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
-import { markdown } from '@codemirror/lang-markdown';
+import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { highlightSelectionMatches, searchKeymap } from '@codemirror/search';
 import { tags } from '@lezer/highlight';
+import { livePreview } from './livePreview';
 
 const topazHighlight = HighlightStyle.define([
   {
@@ -105,6 +106,8 @@ const topazTheme = EditorView.theme(
 interface UseCodeMirrorOptions {
   initialDoc: string;
   onChange: (doc: string) => void;
+  /** Resolve image/attachment targets to loadable URLs. */
+  resolveImageSrc?: (target: string) => string | undefined;
 }
 
 export interface CodeMirrorController {
@@ -119,11 +122,16 @@ export function useCodeMirror(options: UseCodeMirrorOptions): CodeMirrorControll
   const viewRef = useRef<EditorView | null>(null);
   const initialDocRef = useRef(options.initialDoc);
   const onChangeRef = useRef(options.onChange);
+  const resolveImageSrcRef = useRef(options.resolveImageSrc);
   const suppressChangeRef = useRef(false);
 
   useEffect(() => {
     onChangeRef.current = options.onChange;
   }, [options.onChange]);
+
+  useEffect(() => {
+    resolveImageSrcRef.current = options.resolveImageSrc;
+  }, [options.resolveImageSrc]);
 
   useEffect(() => {
     const parent = containerRef.current;
@@ -139,7 +147,11 @@ export function useCodeMirror(options: UseCodeMirrorOptions): CodeMirrorControll
         highlightSpecialChars(),
         highlightActiveLine(),
         highlightSelectionMatches(),
-        markdown(),
+        // GFM base so tables, task lists and strikethrough parse as such.
+        markdown({ base: markdownLanguage }),
+        livePreview({
+          resolveImageSrc: (target) => resolveImageSrcRef.current?.(target),
+        }),
         syntaxHighlighting(topazHighlight),
         topazTheme,
         EditorView.updateListener.of((update) => {

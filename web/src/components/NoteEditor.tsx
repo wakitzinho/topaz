@@ -31,6 +31,7 @@ import {
 } from '../lib/routes';
 import type { ConflictPayload, Note } from '../lib/types';
 import { useCodeMirror } from '../editor/useCodeMirror';
+import { resolveAttachmentSrc } from '../editor/livePreview';
 
 const AUTOSAVE_DELAY_MS = 600;
 const TITLE_SYNC_DELAY_MS = 500;
@@ -451,9 +452,15 @@ export function NoteEditor({
     [clearTimer, clearTitleTimer, path, reportStats, scheduleSave, setStatus, vault],
   );
 
+  const resolveImageSrc = useCallback(
+    (target: string) => resolveAttachmentSrc(vault, path, target),
+    [path, vault],
+  );
+
   const { containerRef, setContent } = useCodeMirror({
     initialDoc: initial.body,
     onChange: handleBodyChange,
+    resolveImageSrc,
   });
 
   // Flush pending edits when leaving the note (tab switch, close, or rename).
