@@ -77,7 +77,7 @@ export function Sidebar({
         <div className="topaz-sidebar-topbar">
           <button
             type="button"
-            className="topaz-topbar-icon bg-hover text-accent"
+            className="topaz-topbar-icon text-accent"
             aria-label="all vaults"
             title="all vaults"
             onClick={() => navigate('/')}
