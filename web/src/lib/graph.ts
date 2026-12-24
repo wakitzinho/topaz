@@ -143,6 +143,10 @@ export function normalizeTagName(raw: string): string {
  * - `tag:#work`, `tag:work` or `#work`: exact tag match (case-insensitive)
  * - `work`: plain tag name, exact tag match (case-insensitive)
  * - `path:...` / `file:...`: never matches a tag query
+ *
+ * Path and file matching are opt-in via their prefixes so a plain tag group
+ * (e.g. `open`) cannot accidentally match notes whose path or title contains
+ * that word.
  */
 export function tagMatchesGroup(tag: string, query: string): boolean {
   const raw = query.trim();
@@ -175,16 +179,6 @@ export function matchesColorGroup(node: GraphNode, query: string): boolean {
   if (!raw) return false;
   const lower = raw.toLowerCase();
 
-  if (lower.startsWith('tag:') || lower.startsWith('#')) {
-    const tag = normalizeTagName(
-      lower.startsWith('tag:') ? lower.slice(4) : lower,
-    );
-    if (!tag) return false;
-    if (node.kind === 'tag') return normalizeTagName(node.label) === tag;
-    return Boolean(
-      node.tags?.some((item) => normalizeTagName(item) === tag),
-    );
-  }
   if (lower.startsWith('path:')) {
     const fragment = lower.slice(5).trim();
     return Boolean(fragment && node.path?.toLowerCase().includes(fragment));
@@ -193,11 +187,14 @@ export function matchesColorGroup(node: GraphNode, query: string): boolean {
     const fragment = lower.slice(5).trim();
     return Boolean(fragment && node.label.toLowerCase().includes(fragment));
   }
-  return (
-    node.label.toLowerCase().includes(lower) ||
-    Boolean(node.path?.toLowerCase().includes(lower)) ||
-    Boolean(node.tags?.some((item) => normalizeTagName(item) === lower))
-  );
+
+  // Everything else is a tag query: `tag:#work`, `#work` or a plain tag name
+  // like `work`. A plain query must not match file names or paths, otherwise
+  // a group for the `#open` tag also colors every note under `open-source/`.
+  if (node.kind === 'tag') {
+    return tagMatchesGroup(node.label, raw);
+  }
+  return Boolean(node.tags?.some((item) => tagMatchesGroup(item, raw)));
 }
 
 export function colorForNode(node: GraphNode, groups: ColorGroup[]): string | null {
