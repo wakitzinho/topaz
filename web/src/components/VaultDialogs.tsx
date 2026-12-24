@@ -35,7 +35,8 @@ function rememberVault(queryClient: QueryClient, vault: Vault): void {
 function vaultErrorMessage(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.status === 413) return 'that folder is larger than the server upload limit';
-    if (error.status === 409 || error.status === 400) return error.message;
+    if (error.status === 409 || error.status === 403 || error.status === 400) return error.message;
+    if (error.status === 500 && error.message !== 'internal server error') return error.message;
   }
   return "couldn't create the vault";
 }

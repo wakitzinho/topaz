@@ -11,7 +11,11 @@ services:
       TOPAZ_MAX_UPLOAD_MB: ${TOPAZ_MAX_UPLOAD_MB:-10}
       TOPAZ_LOG: ${TOPAZ_LOG:-info}
     volumes:
-      - ./vaults:/vaults
+      - type: bind
+        source: ./vaults
+        target: /vaults
+        bind:
+          create_host_path: false
       - topaz-data:/data
     restart: unless-stopped
 

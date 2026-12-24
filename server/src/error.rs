@@ -22,6 +22,10 @@ pub enum ApiError {
     PayloadTooLarge,
     #[error("too many attempts, try again shortly")]
     TooManyRequests,
+    #[error(
+        "can't write to the vaults directory; check its ownership and permissions on the server"
+    )]
+    VaultsNotWritable,
     #[error(transparent)]
     Internal(#[from] anyhow::Error),
 }
@@ -41,6 +45,10 @@ impl IntoResponse for ApiError {
             ApiError::NotFound => StatusCode::NOT_FOUND,
             ApiError::PayloadTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
             ApiError::TooManyRequests => StatusCode::TOO_MANY_REQUESTS,
+            ApiError::VaultsNotWritable => {
+                tracing::error!("vaults directory is not writable");
+                StatusCode::INTERNAL_SERVER_ERROR
+            }
             ApiError::Internal(err) => {
                 tracing::error!(error = %err, "internal server error");
                 StatusCode::INTERNAL_SERVER_ERROR
@@ -62,6 +70,11 @@ impl From<VaultCreateError> for ApiError {
             }
             VaultCreateError::Exists(name) => {
                 ApiError::Conflict(format!("a vault named \"{name}\" already exists"))
+            }
+            VaultCreateError::Io(io_err)
+                if io_err.kind() == std::io::ErrorKind::PermissionDenied =>
+            {
+                ApiError::VaultsNotWritable
             }
             VaultCreateError::Io(io_err) => ApiError::Internal(anyhow::Error::new(io_err)),
         }
@@ -88,5 +101,18 @@ impl From<std::io::Error> for ApiError {
         } else {
             ApiError::Internal(anyhow::Error::new(err))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn permission_denied_maps_to_vaults_not_writable() {
+        let io_err = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+        let api_err = ApiError::from(VaultCreateError::Io(io_err));
+        assert!(matches!(api_err, ApiError::VaultsNotWritable));
+        assert!(api_err.to_string().contains("vaults directory"));
     }
 }

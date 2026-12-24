@@ -19,6 +19,9 @@ mkdir -p vaults
 docker compose up --build
 ```
 
+Run `mkdir -p vaults` as your normal user, not root. Compose refuses to start
+if `./vaults` is missing so it cannot silently create a root-owned mount point.
+
 Open <http://localhost:8080>. Create a vault from the welcome dialog, or use
 **Open folder as vault** to copy an existing Markdown folder into the vaults
 directory. You can also put one folder per vault inside `./vaults` (or mount
@@ -28,6 +31,18 @@ The container runs as UID/GID `1000:1000` to match typical bind-mount
 ownership. If your vault files belong to another user, either `chown` them to
 `1000:1000` or override the runtime user in `compose.yml`
 (`user: "${UID}:${GID}"`).
+
+### Vault creation says permission denied
+
+The container cannot write to a `vaults/` directory owned by root. Fix the
+ownership on the host and restart:
+
+```bash
+docker compose down
+rm -rf vaults
+mkdir vaults
+docker compose up -d
+```
 
 ## Configuration
 
