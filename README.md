@@ -5,10 +5,11 @@ of `.md` files as a vault, so an existing Obsidian vault works without
 conversion. One Rust/Axum process serves the React frontend and the JSON API;
 SQLite is only a disposable index.
 
-> **Status:** M0 skeleton. Authentication, vault creation and folder import,
-> file tree, and plain-markdown editing with autosave and conflict handling
-> are in place. Search, backlinks, tags, live preview, and the graph arrive in
-> later milestones.
+> **Status:** Authentication, vault creation and folder import, file tree,
+> markdown editing with autosave and conflict handling, live preview, and the
+> graph view are in place. Every vault gets a `.topaz/` folder; graph settings
+> live in `.topaz/graph.json`. Search, backlinks and tags arrive in later
+> milestones.
 
 ## Quick start (Docker)
 

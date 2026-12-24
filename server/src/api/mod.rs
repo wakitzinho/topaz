@@ -1,4 +1,5 @@
 pub mod attachments;
+pub mod graph;
 pub mod notes;
 pub mod vaults;
 
@@ -39,6 +40,11 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/vaults/{vault}/folders",
             post(vaults::create_folder_handler),
+        )
+        .route("/vaults/{vault}/graph", get(graph::get_graph))
+        .route(
+            "/vaults/{vault}/graph/settings",
+            get(graph::get_graph_settings).put(graph::put_graph_settings),
         )
         .route("/vaults/{vault}/notes/move", post(notes::move_note_handler))
         .route("/vaults/{vault}/notes/copy", post(notes::copy_note_handler))

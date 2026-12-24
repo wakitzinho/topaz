@@ -1447,3 +1447,225 @@ async fn folders_move_rename_and_copy_notes() {
         assert!(!outside.path().join("new-folder").exists());
     }
 }
+
+#[tokio::test]
+async fn every_vault_gets_topaz_graph_config_and_it_round_trips() {
+    let app = fixture();
+    let config_path = app.vault_root().join(".topaz/graph.json");
+    let expected_default = r#"{
+  "collapse-filter": true,
+  "search": "",
+  "showTags": false,
+  "showAttachments": false,
+  "hideUnresolved": false,
+  "showOrphans": true,
+  "collapse-color-groups": true,
+  "colorGroups": [],
+  "collapse-display": true,
+  "showArrow": false,
+  "textFadeMultiplier": 0,
+  "nodeSizeMultiplier": 1,
+  "lineSizeMultiplier": 1,
+  "collapse-forces": true,
+  "centerStrength": 0.518713248970312,
+  "repelStrength": 10,
+  "linkStrength": 1,
+  "linkDistance": 250,
+  "scale": 0.6666666666666666,
+  "close": true
+}
+"#;
+    assert_eq!(
+        fs::read_to_string(&config_path).unwrap(),
+        expected_default,
+        "vaults are initialized with the default .topaz/graph.json"
+    );
+
+    let cookie = login(&app.router).await;
+    let (status, _, body) = send(
+        &app.router,
+        with_cookie(
+            json_request(Method::GET, "/api/vaults/main/graph/settings", None),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["close"], true);
+    assert_eq!(body["centerStrength"], 0.518713248970312);
+    assert_eq!(body.as_object().unwrap().len(), 20);
+
+    let updated = json!({
+        "collapse-filter": false,
+        "search": "alpha",
+        "showTags": true,
+        "showAttachments": true,
+        "hideUnresolved": true,
+        "showOrphans": false,
+        "collapse-color-groups": false,
+        "colorGroups": [{ "query": "tag:#work", "color": "#e8a33d" }],
+        "collapse-display": false,
+        "showArrow": true,
+        "textFadeMultiplier": 0.5,
+        "nodeSizeMultiplier": 1.5,
+        "lineSizeMultiplier": 0.75,
+        "collapse-forces": false,
+        "centerStrength": 0.25,
+        "repelStrength": 12,
+        "linkStrength": 0.8,
+        "linkDistance": 120,
+        "scale": 1.25,
+        "close": false
+    });
+    let (status, _, saved) = send(
+        &app.router,
+        with_cookie(
+            json_request(
+                Method::PUT,
+                "/api/vaults/main/graph/settings",
+                Some(updated.clone()),
+            ),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(saved, updated);
+
+    let on_disk: Value = serde_json::from_str(&fs::read_to_string(&config_path).unwrap()).unwrap();
+    assert_eq!(on_disk, updated);
+    let (status, _, reloaded) = send(
+        &app.router,
+        with_cookie(
+            json_request(Method::GET, "/api/vaults/main/graph/settings", None),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(reloaded, updated);
+
+    let mut invalid = updated.clone();
+    invalid["centerStrength"] = json!(2.0);
+    let (status, _, _) = send(
+        &app.router,
+        with_cookie(
+            json_request(
+                Method::PUT,
+                "/api/vaults/main/graph/settings",
+                Some(invalid),
+            ),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    let mut invalid_color = updated;
+    invalid_color["colorGroups"] = json!([{ "query": "tag:#x", "color": "gold" }]);
+    let (status, _, _) = send(
+        &app.router,
+        with_cookie(
+            json_request(
+                Method::PUT,
+                "/api/vaults/main/graph/settings",
+                Some(invalid_color),
+            ),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // Newly created vaults get their .topaz folder too.
+    let (status, _, _) = send(
+        &app.router,
+        with_cookie(
+            json_request(
+                Method::POST,
+                "/api/vaults",
+                Some(json!({ "name": "fresh" })),
+            ),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let fresh_config = app
+        .state
+        .config
+        .vaults_dir
+        .join("fresh")
+        .join(".topaz/graph.json");
+    assert_eq!(fs::read_to_string(fresh_config).unwrap(), expected_default);
+}
+
+#[tokio::test]
+async fn graph_endpoint_builds_nodes_and_links_from_the_vault() {
+    let app = fixture();
+    app.write_note(
+        "Alpha.md",
+        "# Alpha\n\n[[Beta]] [[Missing]] ![[pic.png]] [md](sub/Gamma.md)\n#topic\n",
+    );
+    app.write_note("Beta.md", "# Beta\n\n[[Alpha]]\n");
+    app.write_note("sub/Gamma.md", "# Gamma\n\n[back](../Alpha.md)\n");
+    app.write_note(".hidden/Secret.md", "# Secret\n\n[[Alpha]]\n");
+    fs::write(app.vault_root().join("pic.png"), b"png").unwrap();
+    fs::write(app.vault_root().join("unused.png"), b"png").unwrap();
+
+    let cookie = login(&app.router).await;
+    let (status, _, body) = send(
+        &app.router,
+        with_cookie(
+            json_request(Method::GET, "/api/vaults/main/graph", None),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let nodes = body["nodes"].as_array().unwrap();
+    let find_node = |id: &str| nodes.iter().find(|node| node["id"] == id).cloned();
+    let alpha = find_node("Alpha.md").expect("alpha node");
+    assert_eq!(alpha["label"], "Alpha");
+    assert_eq!(alpha["kind"], "note");
+    assert_eq!(alpha["path"], "Alpha.md");
+    assert_eq!(alpha["tags"], json!(["topic"]));
+    assert!(find_node("Beta.md").is_some());
+    assert!(find_node("sub/Gamma.md").is_some());
+    assert!(find_node(".hidden/Secret.md").is_none());
+    assert!(find_node("unused.png").is_none());
+    let attachment = find_node("pic.png").expect("attachment node");
+    assert_eq!(attachment["kind"], "attachment");
+    assert_eq!(attachment["label"], "pic.png");
+    let tag = find_node("tag:topic").expect("tag node");
+    assert_eq!(tag["label"], "#topic");
+    assert_eq!(tag["kind"], "tag");
+    let unresolved = find_node("unresolved:missing").expect("unresolved node");
+    assert_eq!(unresolved["label"], "Missing");
+    assert_eq!(unresolved["kind"], "unresolved");
+
+    let links = body["links"].as_array().unwrap();
+    let has_link = |source: &str, target: &str, kind: &str| {
+        links.iter().any(|link| {
+            link["source"] == source && link["target"] == target && link["kind"] == kind
+        })
+    };
+    assert!(has_link("Alpha.md", "Beta.md", "wikilink"));
+    assert!(has_link("Alpha.md", "pic.png", "embed"));
+    assert!(has_link("Alpha.md", "sub/Gamma.md", "markdown"));
+    assert!(has_link("Alpha.md", "tag:topic", "tag"));
+    assert!(has_link("Alpha.md", "unresolved:missing", "wikilink"));
+    assert!(has_link("Beta.md", "Alpha.md", "wikilink"));
+    assert!(has_link("sub/Gamma.md", "Alpha.md", "markdown"));
+
+    let (status, _, _) = send(
+        &app.router,
+        with_cookie(
+            json_request(Method::GET, "/api/vaults/nope/graph", None),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}

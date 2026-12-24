@@ -95,6 +95,7 @@ pub fn create_vault(vaults_dir: &Path, name: &str) -> Result<Vault, VaultCreateE
             "vault folder escapes the vaults directory".into(),
         ));
     }
+    crate::graph::ensure_graph_config(&root)?;
     Ok(Vault {
         name: name.to_string(),
         root,
@@ -219,6 +220,7 @@ pub fn import_vault(
             "vault folder escapes the vaults directory".into(),
         ));
     }
+    crate::graph::ensure_graph_config(&root)?;
     Ok(Vault {
         name: name.to_string(),
         root,

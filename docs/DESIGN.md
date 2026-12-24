@@ -211,6 +211,7 @@ visible for those.
 | `Ctrl/Cmd+Shift+F` | Global search |
 | `Ctrl/Cmd+K` | Insert link |
 | `Ctrl/Cmd+B` | Toggle left sidebar |
+| `Ctrl/Cmd+G` | Toggle global graph |
 | `Ctrl/Cmd+Alt+B` | Toggle right sidebar |
 | `Ctrl/Cmd+,` | Settings |
 | `Alt+←/→` | Navigate note history |

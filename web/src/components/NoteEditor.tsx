@@ -664,7 +664,7 @@ export function NoteEditor({
             content: copyContent,
           });
           queryClient.setQueryData(['note', vault, copy.path], copy);
-          await queryClient.invalidateQueries({ queryKey: ['files', vault] });
+          invalidateVaultFiles(queryClient, vault);
           setCopyBusy(false);
           navigate(noteRoute(vault, copy.path));
           return;

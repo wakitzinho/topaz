@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   copyPathFor,
   displayEntryName,
+  graphRoute,
   noteRoute,
+  parseGraphPath,
   parseWorkspacePath,
   untitledPath,
   vaultRoute,
@@ -36,6 +38,16 @@ describe('route helpers', () => {
     expect(parseWorkspacePath('/v/main/other/x.md')).toBeNull();
     expect(parseWorkspacePath('/v/main/n/%E0%A4%A.md')).toBeNull();
     expect(parseWorkspacePath('/elsewhere')).toBeNull();
+  });
+
+  it('builds and parses graph routes', () => {
+    expect(graphRoute('my vault')).toBe('/v/my%20vault/graph');
+    expect(parseGraphPath('/v/my%20vault/graph')).toEqual({ vault: 'my vault' });
+    expect(parseGraphPath('/v/main/graph/')).toEqual({ vault: 'main' });
+    expect(parseGraphPath('/v/main/graph/extra')).toBeNull();
+    expect(parseGraphPath('/v/main/notes')).toBeNull();
+    expect(parseGraphPath('/v/main/n/graph')).toBeNull();
+    expect(parseGraphPath('/v/%E0%A4%A/graph')).toBeNull();
   });
 });
 

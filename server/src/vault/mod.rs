@@ -51,6 +51,9 @@ pub fn scan_vaults(vaults_dir: &Path) -> Result<Vec<Vault>> {
                 continue;
             }
         };
+        if let Err(err) = crate::graph::ensure_graph_config(&root) {
+            warn!(vault = %name, error = %err, "failed to create .topaz metadata");
+        }
         vaults.push(Vault { name, root });
     }
 

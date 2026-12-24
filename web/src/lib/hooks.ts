@@ -14,6 +14,7 @@ export function invalidateVaultFiles(
   void queryClient.invalidateQueries({ queryKey: ['files', vault] });
   void queryClient.invalidateQueries({ queryKey: ['all-notes', vault] });
   void queryClient.invalidateQueries({ queryKey: ['folders', vault] });
+  void queryClient.invalidateQueries({ queryKey: ['graph', vault] });
 }
 
 export function useCreateNote(vault: string, onCreated?: (note: Note) => void) {

@@ -70,6 +70,9 @@ tells all open clients (the saving client skips its own echo via a client id).
   and sends it through the import endpoint. Both endpoints reject existing
   names with `409`; imports are capped by `TOPAZ_MAX_UPLOAD_MB`. The filesystem
   remains the source of truth.
+- Every vault gets a hidden `.topaz/` metadata folder. For now it contains
+  only `graph.json` with the graph view settings, created with defaults when
+  missing and never exposed through the file tree.
 - All paths are relative, unix-style, inside a vault.
 - **Path guard**: reject absolute paths, `..`, NUL bytes; canonicalize the
   parent and verify `starts_with(canonical_vault_root)`; never follow a symlink
@@ -171,6 +174,8 @@ GET    /api/vaults/:vault/tags
 GET    /api/vaults/:vault/notes/backlinks ?path=
 GET    /api/vaults/:vault/notes/outgoing  ?path=
 GET    /api/vaults/:vault/graph
+GET    /api/vaults/:vault/graph/settings
+PUT    /api/vaults/:vault/graph/settings
 GET    /api/vaults/:vault/attachments/*path
 POST   /api/vaults/:vault/attachments      (multipart image)
 

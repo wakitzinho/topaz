@@ -20,7 +20,7 @@ pub fn extract_title(content: &str, rel_path: &str) -> String {
 }
 
 /// Split leading Obsidian YAML frontmatter from the note body.
-fn split_frontmatter(content: &str) -> (&str, &str) {
+pub fn split_frontmatter(content: &str) -> (&str, &str) {
     let Some(first_end) = content.find('\n') else {
         return ("", content);
     };

@@ -1,3 +1,4 @@
+import type { GraphData, GraphSettings } from './graph';
 import type { ImportFile } from './folderImport';
 import type {
   ConflictPayload,
@@ -167,6 +168,26 @@ export function copyNote(
     method: 'POST',
     body: payload,
   });
+}
+
+export function getGraph(vault: string): Promise<GraphData> {
+  return request<GraphData>(`/api/vaults/${encodeURIComponent(vault)}/graph`);
+}
+
+export function getGraphSettings(vault: string): Promise<GraphSettings> {
+  return request<GraphSettings>(
+    `/api/vaults/${encodeURIComponent(vault)}/graph/settings`,
+  );
+}
+
+export function putGraphSettings(
+  vault: string,
+  settings: GraphSettings,
+): Promise<GraphSettings> {
+  return request<GraphSettings>(
+    `/api/vaults/${encodeURIComponent(vault)}/graph/settings`,
+    { method: 'PUT', body: settings },
+  );
 }
 
 export function conflictFromError(error: unknown): ConflictPayload | null {

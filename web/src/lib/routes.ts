@@ -16,6 +16,23 @@ export function noteRoute(vault: string, path: string): string {
   return `/v/${encodeURIComponent(vault)}/n/${encodePathSegments(path)}`;
 }
 
+export function graphRoute(vault: string): string {
+  return `/v/${encodeURIComponent(vault)}/graph`;
+}
+
+export function parseGraphPath(pathname: string): { vault: string } | null {
+  const match = /^\/v\/([^/]+)\/graph\/?$/.exec(pathname);
+  if (!match) return null;
+  try {
+    return { vault: decodeURIComponent(match[1]) };
+  } catch {
+    return null;
+  }
+}
+
+/** Sentinel tab key for the global graph; real paths never contain NUL. */
+export const GRAPH_TAB = '\u0000graph';
+
 export interface ParsedWorkspacePath {
   vault: string;
   notePath: string | null;
