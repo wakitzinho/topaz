@@ -1,7 +1,18 @@
+import { useState } from 'react';
 import type { CSSProperties } from 'react';
-import { ChevronDown, Plus } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
+import {
+  ChevronDown,
+  ChevronsDownUp,
+  LogOut,
+  PanelLeft,
+  RefreshCw,
+  SquarePen,
+} from 'lucide-react';
 import { FileTree } from './FileTree';
+import { GemMark } from './GemMark';
+import { useLogout } from '../lib/hooks';
 import { vaultRoute } from '../lib/routes';
 import type { Vault } from '../lib/types';
 
@@ -14,6 +25,7 @@ interface SidebarProps {
   onCreateNote: () => void;
   creating: boolean;
   createError: string | null;
+  onToggleSidebar: () => void;
 }
 
 export function Sidebar({
@@ -25,11 +37,20 @@ export function Sidebar({
   onCreateNote,
   creating,
   createError,
+  onToggleSidebar,
 }: SidebarProps) {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const logoutMutation = useLogout();
+  const [treeResetKey, setTreeResetKey] = useState(0);
+
   const options = vaults.some((item) => item.name === vault)
     ? vaults
     : [{ name: vault }, ...vaults];
+
+  const refreshTree = () => {
+    void queryClient.invalidateQueries({ queryKey: ['files', vault] });
+  };
 
   return (
     <aside
@@ -44,13 +65,84 @@ export function Sidebar({
       }
     >
       <div className="topaz-sidebar-inner">
-        <div className="border-b border-hairline p-2">
-          <label className="relative block">
+        <div className="topaz-sidebar-topbar">
+          <button
+            type="button"
+            className="topaz-topbar-icon bg-hover text-accent"
+            aria-label="all vaults"
+            title="all vaults"
+            onClick={() => navigate('/')}
+          >
+            <GemMark size={18} />
+          </button>
+          <div className="flex-1" />
+          <button
+            type="button"
+            className="topaz-topbar-icon"
+            aria-label="toggle file sidebar"
+            aria-controls="topaz-sidebar"
+            aria-pressed={open}
+            title="toggle sidebar (ctrl+b)"
+            onClick={onToggleSidebar}
+          >
+            <PanelLeft size={17} aria-hidden="true" />
+          </button>
+        </div>
+
+        <div className="topaz-sidebar-toolbar">
+          <button
+            type="button"
+            className="topaz-icon-btn"
+            aria-label="new note"
+            title="new note (ctrl+n)"
+            onClick={onCreateNote}
+            disabled={creating}
+          >
+            <SquarePen size={16} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="topaz-icon-btn"
+            aria-label="refresh files"
+            title="refresh files"
+            onClick={refreshTree}
+          >
+            <RefreshCw size={15} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="topaz-icon-btn"
+            aria-label="collapse folders"
+            title="collapse folders"
+            onClick={() => setTreeResetKey((key) => key + 1)}
+          >
+            <ChevronsDownUp size={16} aria-hidden="true" />
+          </button>
+        </div>
+
+        {createError ? (
+          <p role="alert" className="px-4 pb-1 text-[11px] text-danger">
+            {createError}
+          </p>
+        ) : null}
+
+        <div className="topaz-scroll min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+          <FileTree
+            key={treeResetKey}
+            vault={vault}
+            activePath={activePath}
+            onCreateNote={onCreateNote}
+            creating={creating}
+          />
+        </div>
+
+        <div className="topaz-sidebar-footer">
+          <label className="topaz-vault-switcher">
             <span className="sr-only">switch vault</span>
             <select
               value={vault}
               onChange={(event) => navigate(vaultRoute(event.target.value))}
-              className="topaz-input h-[30px] cursor-pointer appearance-none pr-8"
+              className="topaz-vault-select"
               aria-label="switch vault"
             >
               {options.map((item) => (
@@ -62,44 +154,19 @@ export function Sidebar({
             <ChevronDown
               size={14}
               aria-hidden="true"
-              className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-muted"
+              className="pointer-events-none absolute right-1 top-1/2 -translate-y-1/2 text-muted"
             />
           </label>
-        </div>
-
-        <div className="flex items-center justify-between px-3 pb-1 pt-2">
-          <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-muted">
-            files
-          </span>
           <button
             type="button"
-            className="topaz-icon-btn h-6 w-6"
-            aria-label="new note"
-            title="new note (ctrl+n)"
-            onClick={onCreateNote}
-            disabled={creating}
+            className="topaz-icon-btn h-7 w-7"
+            aria-label="sign out"
+            title="sign out"
+            onClick={() => logoutMutation.mutate()}
+            disabled={logoutMutation.isPending}
           >
-            <Plus size={15} aria-hidden="true" />
+            <LogOut size={15} aria-hidden="true" />
           </button>
-        </div>
-
-        {createError ? (
-          <p role="alert" className="px-3 pb-1 text-[11px] text-danger">
-            {createError}
-          </p>
-        ) : null}
-
-        <div className="topaz-scroll min-h-0 flex-1 overflow-y-auto pb-2">
-          <FileTree
-            vault={vault}
-            activePath={activePath}
-            onCreateNote={onCreateNote}
-            creating={creating}
-          />
-        </div>
-
-        <div className="border-t border-hairline px-3 py-2 text-[11px] text-muted">
-          local files · markdown
         </div>
       </div>
     </aside>

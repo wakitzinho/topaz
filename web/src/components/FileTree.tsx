@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { ChevronRight, FileText, Folder, FolderOpen } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 import { listFiles } from '../lib/api';
 import { displayEntryName, noteRoute } from '../lib/routes';
 import type { FileEntry } from '../lib/types';
@@ -23,7 +23,7 @@ export function FileTree({ vault, activePath, onCreateNote, creating }: FileTree
 
   if (rootQuery.isPending) {
     return (
-      <div role="status" className="px-3 py-3 text-[12px] text-muted">
+      <div role="status" className="px-4 py-3 text-[12px] text-muted">
         loading files…
       </div>
     );
@@ -92,8 +92,15 @@ function TreeLevel({ vault, entries, depth, activePath }: TreeLevelProps) {
     <ul
       role={depth === 0 ? 'tree' : 'group'}
       aria-label={depth === 0 ? 'files' : undefined}
-      className="space-y-0.5"
+      className="relative pb-1"
     >
+      {depth > 0 ? (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute bottom-1 top-0 w-px bg-[var(--border-hairline)]"
+          style={{ left: `${18 + (depth - 1) * 16}px` }}
+        />
+      ) : null}
       {entries.map((entry) => {
         if (entry.kind === 'folder') {
           return (
@@ -128,7 +135,10 @@ interface RowProps {
 }
 
 function FolderRow({ vault, entry, depth, activePath }: RowProps) {
-  const [open, setOpen] = useState(false);
+  const containsActive = Boolean(
+    activePath && (activePath === entry.path || activePath.startsWith(`${entry.path}/`)),
+  );
+  const [open, setOpen] = useState(containsActive);
   const childQuery = useQuery({
     queryKey: ['files', vault, entry.path],
     queryFn: () => listFiles(vault, entry.path),
@@ -145,8 +155,8 @@ function FolderRow({ vault, entry, depth, activePath }: RowProps) {
         aria-level={depth + 1}
         aria-selected={false}
         onClick={() => setOpen((value) => !value)}
-        className="flex h-6 w-full items-center gap-1 rounded-[4px] pr-2 text-left text-[13px] text-secondary transition-colors duration-100 hover:bg-hover hover:text-primary max-md:h-11"
-        style={{ paddingLeft: `${8 + depth * 14}px` }}
+        className="topaz-tree-row gap-1"
+        style={{ paddingLeft: `${10 + depth * 16}px` }}
       >
         <ChevronRight
           size={14}
@@ -155,11 +165,6 @@ function FolderRow({ vault, entry, depth, activePath }: RowProps) {
             open ? 'rotate-90' : ''
           }`}
         />
-        {open ? (
-          <FolderOpen size={15} aria-hidden="true" className="flex-none text-muted" />
-        ) : (
-          <Folder size={15} aria-hidden="true" className="flex-none text-muted" />
-        )}
         <span className="truncate">{entry.name}</span>
       </button>
 
@@ -168,7 +173,7 @@ function FolderRow({ vault, entry, depth, activePath }: RowProps) {
           <div
             role="status"
             className="py-1 text-[11px] text-muted"
-            style={{ paddingLeft: `${30 + depth * 14}px` }}
+            style={{ paddingLeft: `${28 + (depth + 1) * 16}px` }}
           >
             loading…
           </div>
@@ -176,14 +181,14 @@ function FolderRow({ vault, entry, depth, activePath }: RowProps) {
           <div
             role="alert"
             className="py-1 text-[11px] text-danger"
-            style={{ paddingLeft: `${30 + depth * 14}px` }}
+            style={{ paddingLeft: `${28 + (depth + 1) * 16}px` }}
           >
             couldn't load folder
           </div>
         ) : (childQuery.data?.entries.length ?? 0) === 0 ? (
           <div
             className="py-1 text-[11px] text-muted"
-            style={{ paddingLeft: `${30 + depth * 14}px` }}
+            style={{ paddingLeft: `${28 + (depth + 1) * 16}px` }}
           >
             empty folder
           </div>
@@ -212,14 +217,9 @@ function NoteRow({ vault, entry, depth, activePath }: RowProps) {
         aria-level={depth + 1}
         aria-selected={active}
         onClick={() => navigate(noteRoute(vault, entry.path))}
-        className={`flex h-6 w-full items-center gap-2 rounded-[4px] border-l-2 pr-2 text-left text-[13px] transition-colors duration-100 max-md:h-11 ${
-          active
-            ? 'border-accent bg-selected text-primary'
-            : 'border-transparent text-secondary hover:bg-hover hover:text-primary'
-        }`}
-        style={{ paddingLeft: `${24 + depth * 14}px` }}
+        className="topaz-tree-row"
+        style={{ paddingLeft: `${28 + depth * 16}px` }}
       >
-        <FileText size={15} aria-hidden="true" className="flex-none text-muted" />
         <span className="truncate">{displayEntryName(entry)}</span>
       </button>
     </li>

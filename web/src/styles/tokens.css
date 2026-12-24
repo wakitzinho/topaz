@@ -2,25 +2,25 @@
 :root {
   color-scheme: dark;
 
-  /* Surfaces */
-  --bg-app: #100e0c;
-  --bg-surface: #16130f;
-  --bg-editor: #1a1713;
-  --bg-elevated: #211d17;
-  --bg-hover: #26211a;
-  --bg-active: #2d271e;
+  /* Surfaces: cool graphite, grey sidebar, darker editor. */
+  --bg-app: #141619;
+  --bg-surface: #27292d;
+  --bg-editor: #1a1c1f;
+  --bg-elevated: #2f3237;
+  --bg-hover: #32353b;
+  --bg-active: #3a3e45;
   --bg-selected: rgba(232, 163, 61, 0.12);
 
   /* Borders */
-  --border-hairline: #241f18;
-  --border-default: #322b21;
-  --border-strong: #463c2c;
+  --border-hairline: #303338;
+  --border-default: #3b3f45;
+  --border-strong: #4b5058;
 
   /* Text */
-  --text-primary: #ede7db;
-  --text-secondary: #a99f8d;
-  --text-muted: #706858;
-  --text-inverse: #14110c;
+  --text-primary: #dcdde0;
+  --text-secondary: #a4a7ad;
+  --text-muted: #8a8e96;
+  --text-inverse: #14161a;
 
   /* Imperial gold topaz */
   --accent: #e8a33d;

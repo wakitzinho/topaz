@@ -1,9 +1,9 @@
 # Topaz Design Spec
 
-UI/UX rules for Topaz v1. Obsidian-inspired, but with its own identity: warm
-charcoal surfaces, an imperial-gold topaz accent, pill tabs and gem branding.
-Dark only. Implement with tokens from `web/src/styles/tokens.css`, never with
-hard-coded colors.
+UI/UX rules for Topaz v1. Obsidian-inspired, but with its own identity: cool
+graphite surfaces, a grey sidebar, a cold near-black editor, an imperial-gold
+topaz accent and gem branding. Dark only. Implement with tokens from
+`web/src/styles/tokens.css`, never with hard-coded colors.
 
 ## 1. Design intent
 
@@ -11,8 +11,8 @@ hard-coded colors.
   one accent, no visual noise competing with the note.
 - **Content first.** Chrome recedes; the editor is the brightest surface.
 - **Fast.** 120-200ms transitions, no animation that delays input.
-- **Familiar but ours.** Keep Obsidian's information architecture (ribbon,
-  sidebar, tabs, command palette); change the skin and details.
+- **Familiar but ours.** Keep Obsidian's information architecture (sidebar,
+  integrated topbar tab, command palette); change the skin and details.
 
 ## 2. Identity
 
@@ -24,28 +24,27 @@ hard-coded colors.
 ## 3. Layout anatomy
 
 ```
-┌──┬──────────────┬─────────────────────────────┬───────────────┐
-│  │ vault switcher│ tab bar                     │ backlinks     │
-│ r │ file tree     │                             │ outgoing      │
-│ i │ search        │        editor               │ outline       │
-│ b │ tags          │                             │ local graph   │
-│ b │              │                             │               │
-│ o │              │                             │               │
-│ n │              │                             │               │
-├──┴──────────────┴─────────────────────────────┴───────────────┤
-│ status bar: words · chars · saved state · index state          │
-└───────────────────────────────────────────────────────────────┘
+┌──────────────┬──────────────────────────────────────────────┐
+│ app nav      │ topbar: active tab · close · new tab         │
+│ file tools   ├──────────────────────────────────────────────┤
+│              │ ← →  note title              saved · words ⋯ │
+│ file tree    ├──────────────────────────────────────────────┤
+│              │                                              │
+│              │   editor (or centered quick-action stack)    │
+│              │                                              │
+├──────────────┤                                              │
+│ vault footer │                                              │
+└──────────────┴──────────────────────────────────────────────┘
 ```
 
 Metrics:
 
 | Element            | Value |
 | ------------------ | ----- |
-| Ribbon width       | 44px |
 | Left sidebar       | 260px default, 200-400px resizable |
-| Right sidebar      | 280px default, 220-420px resizable |
-| Tab bar height     | 38px |
-| Status bar height  | 26px |
+| Topbar / tab height| 38px, with the active tab merging into the editor |
+| Note toolbar       | 44px |
+| Sidebar footer     | 38px |
 | Editor max width   | 760px content column (readable line length on by default) |
 | Editor padding     | 24px horizontal on narrow, 48px on wide |
 
@@ -54,29 +53,29 @@ Sidebars are collapsible and resizable; widths persist per vault in
 
 ## 4. Color tokens
 
-Dark only. Warm neutral charcoal, gold accent.
+Dark only. Cool graphite surfaces, a grey sidebar, a cold near-black editor, and a gold accent.
 
 ```css
 :root {
-  /* Surfaces */
-  --bg-app:        #100e0c;
-  --bg-surface:    #16130f;   /* sidebars, panels */
-  --bg-editor:     #1a1713;   /* main editor */
-  --bg-elevated:   #211d17;   /* menus, modals, tooltips */
-  --bg-hover:      #26211a;
-  --bg-active:     #2d271e;
+  /* Surfaces: cool graphite, grey sidebar, darker editor */
+  --bg-app:        #141619;
+  --bg-surface:    #27292d;   /* grey sidebar, panels */
+  --bg-editor:     #1a1c1f;   /* cold near-black editor */
+  --bg-elevated:   #2f3237;   /* menus, modals, tooltips */
+  --bg-hover:      #32353b;
+  --bg-active:     #3a3e45;
   --bg-selected:   rgba(232, 163, 61, 0.12);
 
   /* Borders */
-  --border-hairline: #241f18;
-  --border-default:  #322b21;
-  --border-strong:   #463c2c;
+  --border-hairline: #303338;
+  --border-default:  #3b3f45;
+  --border-strong:   #4b5058;
 
   /* Text */
-  --text-primary:   #ede7db;
-  --text-secondary: #a99f8d;
-  --text-muted:     #706858;
-  --text-inverse:   #14110c;
+  --text-primary:   #dcdde0;
+  --text-secondary: #a4a7ad;
+  --text-muted:     #8a8e96;
+  --text-inverse:   #14161a;
 
   /* Imperial gold topaz */
   --accent:        #e8a33d;
@@ -93,8 +92,8 @@ Dark only. Warm neutral charcoal, gold accent.
 
 Rules:
 
-- Gold is used for: active tab indicator, active tree row bar, focus ring,
-  primary buttons, wikilinks, selection tint, checkbox checked state.
+- Gold is used for: gem mark, active tree row bar, focus ring, primary
+  buttons, wikilinks, selection tint, checkbox checked state.
 - Never fill large areas with gold. Max one gold element per region.
 - Red/green only for errors/success states.
 - All text meets WCAG AA on its surface; `--text-muted` is for metadata only.
@@ -137,10 +136,12 @@ Headings use `letter-spacing: -0.01em`. UI text never goes below 11px.
 - **Buttons**: primary (gold fill, inverse text), ghost (transparent, hover
   surface), danger (red outline). 28px height in toolbars, 32px in dialogs.
 - **Inputs**: `--bg-app` fill, 1px border, gold focus ring (2px offset).
-- **Tabs**: pill-shaped, 6px radius, 30px tall. Active: `--bg-elevated` with a
-  2px gold underline. Close button appears on hover.
-- **Tree rows**: 24px tall, 4px radius, file/folder icons, active row gets a
-  2px gold left bar and `--bg-selected`.
+- **Topbar and tab**: 38px grey topbar with the active tab merging into the
+  editor surface (8px top radius). Tab title is muted, close is a subtle icon,
+  and a `+` action sits beside the tab. Menus and toolbars stay icon-first.
+- **Tree rows**: 24px tall, 4px radius, no file/folder icons; folders use a
+  chevron only and nested levels show a hairline guide. Active row gets a cool
+  `--bg-active` fill and a 2px gold left bar.
 - **Tags**: small pill, `--accent-soft` background, gold text.
 - **Callouts**: tinted box with a 2px left bar. Types: note/tip (gold),
   warning (gold, stronger), danger (red), success (green), quote (neutral).
@@ -148,8 +149,8 @@ Headings use `letter-spacing: -0.01em`. UI text never goes below 11px.
   gold highlight on matched characters, `kbd` hints on the right.
 - **Context menus**: `--bg-elevated`, 8px radius, 6px padding, 28px rows.
 - **Toasts**: bottom-right, 4s, status colors only.
-- **Status bar**: muted 11px text, save state ("saved", "saving…",
-  "conflict") and index state ("indexing 12/40").
+- **Note toolbar**: 44px row above the editor with history arrows, note title,
+  muted 11px save state and word count, and a `⋯` actions menu.
 - **Empty states**: gem mark, one short line, one primary action.
 
 ## 8. Editor experience
@@ -183,7 +184,7 @@ visible for those.
 - **Global graph** opens as a workspace tab.
 - **Local graph** is a right-sidebar panel for the active note (depth 1-2).
 - Canvas + d3-force. Nodes sized 4-14px by degree. Active note is gold;
-  neighbors get a gold ring; the rest are warm gray. Edges are 1px at 25%
+  neighbors get a gold ring; the rest are cool gray. Edges are 1px at 25%
   opacity. Labels appear on hover or zoom > 1.2.
 - Interactions: hover highlights neighbors and dims the rest, click opens the
   note in a tab, drag moves nodes, scroll zooms, background pans.
@@ -212,12 +213,13 @@ everywhere, `[[` and `#` autocomplete, tab completion in the quick switcher.
 
 ## 11. Obsidian parity
 
-Keep: three-pane layout, ribbon, file tree, tabs, command palette, quick
+Keep: sidebar + editor layout, file tree, topbar tabs, command palette, quick
 switcher, live preview + reading mode, wikilinks, tags, backlinks, outline,
 graph, callouts, properties, drag-drop, context menus, settings modal.
 
-Change: warm charcoal + imperial gold instead of purple; pill tabs; gem
-branding; card-styled right sidebar panels; own graph styling.
+Change: cool graphite + grey sidebar + imperial gold instead of purple;
+integrated topbar tab; compact centered quick actions; gem branding; own graph
+styling.
 
 Drop from v1: community plugins/themes, canvas, publish/sync services,
 multi-window, workspaces, mobile app, WYSIWYG beyond live preview.
@@ -229,9 +231,9 @@ Desktop-first, but usable everywhere.
 - **≥1200px**: full three-pane layout.
 - **768-1199px**: right sidebar becomes an overlay drawer; left sidebar
   collapses to icons or a drawer.
-- **<768px**: single column. Sidebars are drawers, the ribbon becomes a bottom
-  bar or is folded into the tab bar, tabs scroll horizontally, editor takes the
-  full width. Touch targets ≥44px.
+- **<768px**: single column. The sidebar becomes a drawer opened from the
+  topbar, tabs scroll horizontally, and the editor takes the full width. Touch
+  targets ≥44px.
 
 ## 13. Accessibility
 
