@@ -1,0 +1,526 @@
+@import "tailwindcss";
+@import "./tokens.css";
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  html {
+    background: var(--bg-app);
+  }
+
+  body {
+    margin: 0;
+    background: var(--bg-app);
+    color: var(--text-primary);
+    font-family: var(--font-ui);
+    font-size: 13px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+    color: inherit;
+  }
+
+  button {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: default;
+  }
+
+  ::selection {
+    background: var(--accent-soft);
+    color: var(--text-primary);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  .topaz-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 12px;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1;
+    transition:
+      background-color var(--motion-fast) var(--ease-topaz),
+      border-color var(--motion-fast) var(--ease-topaz),
+      color var(--motion-fast) var(--ease-topaz);
+  }
+
+  .topaz-btn:disabled {
+    opacity: 0.55;
+  }
+
+  .topaz-btn-primary {
+    background: var(--accent);
+    color: var(--text-inverse);
+  }
+
+  .topaz-btn-primary:hover:not(:disabled) {
+    background: var(--accent-hover);
+  }
+
+  .topaz-btn-primary:active:not(:disabled) {
+    background: var(--accent-active);
+  }
+
+  .topaz-btn-ghost {
+    background: transparent;
+    color: var(--text-secondary);
+    border-color: var(--border-default);
+  }
+
+  .topaz-btn-ghost:hover:not(:disabled) {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+  }
+
+  .topaz-btn-danger {
+    background: transparent;
+    color: var(--danger);
+    border-color: var(--danger);
+  }
+
+  .topaz-btn-danger:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--danger) 14%, transparent);
+  }
+
+  .topaz-icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 6px;
+    color: var(--text-secondary);
+    background: transparent;
+    border: 0;
+    transition:
+      background-color var(--motion-fast) var(--ease-topaz),
+      color var(--motion-fast) var(--ease-topaz);
+  }
+
+  .topaz-icon-btn:hover:not(:disabled) {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+  }
+
+  .topaz-icon-btn[aria-pressed="true"] {
+    background: var(--bg-active);
+    color: var(--text-primary);
+  }
+
+  .topaz-input {
+    width: 100%;
+    height: 32px;
+    padding: 0 10px;
+    border-radius: 6px;
+    border: 1px solid var(--border-default);
+    background: var(--bg-app);
+    color: var(--text-primary);
+    font-size: 13px;
+    transition: border-color var(--motion-fast) var(--ease-topaz);
+  }
+
+  .topaz-input::placeholder {
+    color: var(--text-muted);
+  }
+
+  .topaz-input:hover {
+    border-color: var(--border-strong);
+  }
+
+  .topaz-input:focus-visible {
+    border-color: var(--accent);
+    outline: 2px solid var(--accent-ring);
+    outline-offset: 1px;
+  }
+
+  .topaz-card {
+    background: var(--bg-surface);
+    border: 1px solid var(--border-hairline);
+    border-radius: 8px;
+  }
+
+  .topaz-tab {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 30px;
+    max-width: 220px;
+    padding: 0 8px 0 10px;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-secondary);
+    font-size: 13px;
+    transition:
+      background-color var(--motion-fast) var(--ease-topaz),
+      color var(--motion-fast) var(--ease-topaz);
+  }
+
+  .topaz-tab:hover {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+  }
+
+  .topaz-tab[aria-selected="true"] {
+    background: var(--bg-elevated);
+    border-color: var(--border-hairline);
+    color: var(--text-primary);
+  }
+
+  .topaz-tab[aria-selected="true"]::after {
+    content: "";
+    position: absolute;
+    left: 10px;
+    right: 10px;
+    bottom: -1px;
+    height: 2px;
+    border-radius: 2px;
+    background: var(--accent);
+  }
+
+  .topaz-kbd {
+    display: inline-flex;
+    align-items: center;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border-default);
+    background: var(--bg-app);
+    color: var(--text-secondary);
+    font-family: var(--font-mono);
+    font-size: 11px;
+  }
+}
+
+/* Vault manager dialogs */
+.topaz-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  overflow-y: auto;
+  background: color-mix(in srgb, var(--bg-app) 80%, transparent);
+  backdrop-filter: blur(3px);
+}
+
+.topaz-launcher-panel {
+  position: relative;
+  width: min(480px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: 32px 16px 24px;
+  overflow-y: auto;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: 12px;
+  box-shadow: var(--shadow-elevated);
+  animation: topaz-pop var(--motion-modal) var(--ease-topaz);
+}
+
+.topaz-dialog-panel {
+  position: relative;
+  width: min(420px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: 24px;
+  overflow-y: auto;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: 12px;
+  box-shadow: var(--shadow-elevated);
+  animation: topaz-pop var(--motion-modal) var(--ease-topaz);
+}
+
+@keyframes topaz-pop {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (max-width: 480px) {
+  .topaz-launcher-panel {
+    padding: 28px 12px 20px;
+  }
+
+  .topaz-dialog-panel {
+    padding: 20px 18px;
+  }
+}
+
+/* Workspace shell primitives */
+.topaz-ribbon {
+  width: 44px;
+  flex: 0 0 44px;
+  background: var(--bg-surface);
+  border-right: 1px solid var(--border-hairline);
+}
+
+.topaz-sidebar {
+  background: var(--bg-surface);
+  border-right: 1px solid var(--border-hairline);
+  overflow: hidden;
+  flex: 0 0 auto;
+  transition: width var(--motion-panel) var(--ease-topaz);
+}
+
+.topaz-sidebar-inner {
+  width: var(--sidebar-width);
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.topaz-sidebar-backdrop {
+  display: none;
+}
+
+.topaz-resize-handle {
+  width: 5px;
+  flex: 0 0 5px;
+  cursor: col-resize;
+  touch-action: none;
+  background: transparent;
+  border: 0;
+  margin-left: -2px;
+  margin-right: -2px;
+  z-index: 5;
+  position: relative;
+}
+
+.topaz-resize-handle::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 2px;
+  width: 1px;
+  background: transparent;
+  transition: background-color var(--motion-fast) var(--ease-topaz);
+}
+
+.topaz-resize-handle:hover::after,
+.topaz-resize-handle:focus-visible::after,
+.topaz-resize-handle[data-dragging="true"]::after {
+  background: var(--accent);
+}
+
+.topaz-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+.topaz-scroll::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.topaz-scroll::-webkit-scrollbar-thumb {
+  background: var(--border-default);
+  border-radius: 999px;
+}
+
+.topaz-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+@media (max-width: 767px) {
+  .topaz-ribbon {
+    order: 2;
+    flex-direction: row;
+    width: 100%;
+    height: 44px;
+    flex-basis: 44px;
+    border-right: 0;
+    border-top: 1px solid var(--border-hairline);
+  }
+
+  .workspace-main {
+    order: 1;
+  }
+
+  .topaz-sidebar {
+    position: fixed;
+    top: 0;
+    bottom: 44px;
+    left: 0;
+    z-index: 30;
+    width: min(280px, calc(100vw - 44px)) !important;
+    transform: translateX(-110%);
+    transition: transform var(--motion-panel) var(--ease-topaz);
+    box-shadow: var(--shadow-elevated);
+  }
+
+  .topaz-sidebar.is-open {
+    transform: translateX(0);
+  }
+
+  .topaz-sidebar-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0 0 44px 0;
+    z-index: 20;
+    background: color-mix(in srgb, var(--bg-app) 70%, transparent);
+    border: 0;
+  }
+
+  .topaz-resize-handle {
+    display: none;
+  }
+}
+
+/* CodeMirror chrome, colors from tokens only */
+.topaz-editor .cm-editor {
+  height: 100%;
+  background: var(--bg-editor);
+  color: var(--text-primary);
+  font-family: var(--font-content);
+  font-size: 15px;
+  line-height: 1.65;
+}
+
+.topaz-editor .cm-editor.cm-focused {
+  outline: none;
+}
+
+.topaz-editor .cm-scroller {
+  font-family: var(--font-content);
+  overflow: auto;
+}
+
+.topaz-editor .cm-content {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 24px 24px 120px;
+  caret-color: var(--accent);
+}
+
+.topaz-editor .cm-line {
+  padding: 0;
+}
+
+.topaz-editor .cm-cursor,
+.topaz-editor .cm-dropCursor {
+  border-left-color: var(--accent);
+  border-left-width: 1.5px;
+}
+
+.topaz-editor .cm-selectionBackground,
+.topaz-editor .cm-content ::selection {
+  background: var(--accent-soft);
+}
+
+.topaz-editor .cm-focused .cm-selectionBackground {
+  background: var(--accent-soft);
+}
+
+.topaz-editor .cm-activeLine {
+  background: color-mix(in srgb, var(--bg-active) 45%, transparent);
+}
+
+.topaz-editor .cm-selectionMatch {
+  background: var(--accent-soft);
+}
+
+.topaz-editor .cm-searchMatch {
+  background: var(--accent-soft);
+  outline: 1px solid var(--accent-ring);
+}
+
+.topaz-editor .cm-heading {
+  color: var(--text-primary);
+  letter-spacing: -0.01em;
+}
+
+.topaz-editor .cm-quote {
+  color: var(--text-secondary);
+  border-left: 2px solid var(--border-strong);
+  padding-left: 12px;
+}
+
+.topaz-editor .cm-code {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--text-primary);
+  background: var(--bg-elevated);
+  border-radius: 4px;
+  padding: 1px 4px;
+}
+
+.topaz-editor .cm-link {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.topaz-editor .cm-url {
+  color: var(--text-muted);
+}
+
+.topaz-editor .cm-meta {
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 13px;
+}
+
+@media (min-width: 1200px) {
+  .topaz-editor .cm-content {
+    padding-left: 48px;
+    padding-right: 48px;
+  }
+}
+
+@media (max-width: 767px) {
+  .topaz-editor .cm-content {
+    padding: 16px 16px 96px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

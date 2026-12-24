@@ -1,0 +1,37 @@
+export type FileKind = 'folder' | 'note';
+
+export interface Vault {
+  name: string;
+}
+
+export interface FileEntry {
+  name: string;
+  path: string;
+  kind: FileKind;
+}
+
+export interface Note {
+  path: string;
+  title: string;
+  content: string;
+  hash: string;
+  mtime: number;
+}
+
+export interface SessionResponse {
+  authenticated: boolean;
+}
+
+export interface VaultsResponse {
+  vaults: Vault[];
+}
+
+export interface FilesResponse {
+  path: string;
+  entries: FileEntry[];
+}
+
+export interface ConflictPayload {
+  error?: string;
+  current?: Note | null;
+}

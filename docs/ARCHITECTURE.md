@@ -58,7 +58,15 @@ tells all open clients (the saving client skips its own echo via a client id).
 ## 4. Vault handling
 
 - `TOPAZ_VAULTS_DIR` contains one subdirectory per vault. Vault name = folder
-  name. Vaults are registered at startup and on directory changes.
+  name. Vaults are registered at startup, on directory changes, and when
+  created or imported through the API.
+- Vault creation from the UI: `POST /api/vaults` creates an empty folder under
+  `TOPAZ_VAULTS_DIR` after validating the name. `POST /api/vaults/import`
+  copies a folder uploaded as multipart form data (`name`, plus `path`/`file`
+  pairs), validates every relative path with the path guard, writes into a
+  hidden staging folder, and renames it into place only when complete. Both
+  reject existing names with `409`; imports are capped by
+  `TOPAZ_MAX_UPLOAD_MB`. The filesystem remains the source of truth.
 - All paths are relative, unix-style, inside a vault.
 - **Path guard**: reject absolute paths, `..`, NUL bytes; canonicalize the
   parent and verify `starts_with(canonical_vault_root)`; never follow a symlink
@@ -145,6 +153,8 @@ POST   /api/auth/logout
 GET    /api/auth/session
 
 GET    /api/vaults
+POST   /api/vaults                  { name }
+POST   /api/vaults/import           (multipart folder upload)
 GET    /api/vaults/:vault/files     ?path=          (children of a folder)
 GET    /api/vaults/:vault/notes     ?path=          (content + hash + mtime)
 PUT    /api/vaults/:vault/notes     { path, content, baseHash }
@@ -209,7 +219,7 @@ does not match. Events: `note:created`, `note:updated`, `note:deleted`,
 | `TOPAZ_PASSWORD_HASH` | – | Argon2id PHC hash (wins over plain) |
 | `TOPAZ_SESSION_SECRET` | – | Cookie signing key (required in production) |
 | `TOPAZ_SECURE_COOKIES` | `false` | Set `Secure` on cookies behind HTTPS |
-| `TOPAZ_MAX_UPLOAD_MB` | `10` | Image upload limit |
+| `TOPAZ_MAX_UPLOAD_MB` | `10` | Vault import and image upload limit |
 | `TOPAZ_LOG` | `info` | `tracing` filter |
 
 ## 10. Docker packaging
@@ -278,5 +288,3 @@ Each milestone should be shippable.
   active note in URL)?
 - Offer link rewriting on rename by default, or ask every time?
 - Table rendering in live preview: v1 stretch or v2?
-- Vault creation from the UI (new folder under the vaults dir) or
-  filesystem-only in v1?

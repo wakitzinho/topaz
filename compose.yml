@@ -1,0 +1,19 @@
+services:
+  topaz:
+    build: .
+    ports:
+      - "8080:8080"
+    environment:
+      TOPAZ_PASSWORD: ${TOPAZ_PASSWORD:?set TOPAZ_PASSWORD in .env}
+      TOPAZ_PASSWORD_HASH: ${TOPAZ_PASSWORD_HASH:-}
+      TOPAZ_SESSION_SECRET: ${TOPAZ_SESSION_SECRET:?set TOPAZ_SESSION_SECRET in .env}
+      TOPAZ_SECURE_COOKIES: ${TOPAZ_SECURE_COOKIES:-false}
+      TOPAZ_MAX_UPLOAD_MB: ${TOPAZ_MAX_UPLOAD_MB:-10}
+      TOPAZ_LOG: ${TOPAZ_LOG:-info}
+    volumes:
+      - ./vaults:/vaults
+      - topaz-data:/data
+    restart: unless-stopped
+
+volumes:
+  topaz-data:

@@ -1,0 +1,168 @@
+use std::fs;
+use std::io;
+use std::path::{Component, Path, PathBuf};
+
+/// Errors produced while validating or resolving vault-relative paths.
+#[derive(Debug, thiserror::Error)]
+pub enum PathError {
+    #[error("path is empty")]
+    Empty,
+    #[error("path must be relative and unix-style")]
+    InvalidPath,
+    #[error("path contains a parent segment")]
+    ParentSegment,
+    #[error("path contains a NUL byte")]
+    NulByte,
+    #[error("path escapes the vault")]
+    OutsideVault,
+    #[error("note paths must end with .md")]
+    NotMarkdown,
+    #[error("target is not a directory")]
+    NotDirectory,
+    #[error("target is a directory")]
+    IsDirectory,
+    #[error("not found")]
+    NotFound,
+    #[error("path is not valid UTF-8")]
+    NotUtf8,
+    #[error(transparent)]
+    Io(#[from] io::Error),
+}
+
+/// Validate a vault-relative path string without touching the filesystem.
+pub fn validate_relative(path: &str) -> Result<PathBuf, PathError> {
+    if path.is_empty() {
+        return Err(PathError::Empty);
+    }
+    if path.contains('\0') {
+        return Err(PathError::NulByte);
+    }
+    if path.starts_with('/') || path.contains('\\') {
+        return Err(PathError::InvalidPath);
+    }
+
+    let mut result = PathBuf::new();
+    for segment in path.split('/') {
+        if segment.is_empty() || segment == "." {
+            return Err(PathError::InvalidPath);
+        }
+        if segment == ".." {
+            return Err(PathError::ParentSegment);
+        }
+        let mut components = Path::new(segment).components();
+        match (components.next(), components.next()) {
+            (Some(Component::Normal(part)), None) if part == segment => {
+                result.push(part);
+            }
+            _ => return Err(PathError::InvalidPath),
+        }
+    }
+    Ok(result)
+}
+
+pub fn ensure_markdown(rel: &Path) -> Result<(), PathError> {
+    let is_md = rel
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("md"));
+    if !is_md {
+        return Err(PathError::NotMarkdown);
+    }
+    Ok(())
+}
+
+fn ensure_inside(canonical_root: &Path, candidate: &Path) -> Result<PathBuf, PathError> {
+    let canonical = fs::canonicalize(candidate)?;
+    if !canonical.starts_with(canonical_root) {
+        return Err(PathError::OutsideVault);
+    }
+    Ok(canonical)
+}
+
+/// Resolve an existing directory (empty path means the vault root).
+pub fn resolve_dir(root: &Path, rel: &str) -> Result<PathBuf, PathError> {
+    let canonical_root = fs::canonicalize(root)?;
+    if rel.is_empty() {
+        return Ok(canonical_root);
+    }
+    let relative = validate_relative(rel)?;
+    let candidate = canonical_root.join(relative);
+    let canonical = match fs::canonicalize(&candidate) {
+        Ok(path) => ensure_inside(&canonical_root, &path)?,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Err(PathError::NotFound),
+        Err(err) => return Err(PathError::Io(err)),
+    };
+    if !canonical.is_dir() {
+        return Err(PathError::NotDirectory);
+    }
+    Ok(canonical)
+}
+
+/// Resolve an existing markdown note, following symlinks only inside the vault.
+pub fn resolve_existing_note(root: &Path, rel: &str) -> Result<(PathBuf, PathBuf), PathError> {
+    let relative = validate_relative(rel)?;
+    ensure_markdown(&relative)?;
+    let canonical_root = fs::canonicalize(root)?;
+    let candidate = canonical_root.join(&relative);
+    let canonical = match fs::canonicalize(&candidate) {
+        Ok(path) => ensure_inside(&canonical_root, &path)?,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Err(PathError::NotFound),
+        Err(err) => return Err(PathError::Io(err)),
+    };
+    if canonical.is_dir() {
+        return Err(PathError::IsDirectory);
+    }
+    Ok((relative, canonical))
+}
+
+#[cfg(test)]
+#[path = "path_guard_tests.rs"]
+mod tests;
+
+/// Resolve a note path for writing. Missing parent directories are created
+/// one component at a time, verifying every existing ancestor stays inside
+/// the vault and is not a symlink escaping it.
+pub fn resolve_note_for_write(root: &Path, rel: &str) -> Result<(PathBuf, PathBuf), PathError> {
+    let relative = validate_relative(rel)?;
+    ensure_markdown(&relative)?;
+    let canonical_root = fs::canonicalize(root)?;
+
+    let mut current = canonical_root.clone();
+    let components: Vec<_> = relative.components().collect();
+    let (file_name, dirs) = components.split_last().expect("validated non-empty path");
+
+    for dir in dirs {
+        let name = match dir {
+            Component::Normal(name) => name,
+            _ => return Err(PathError::InvalidPath),
+        };
+        let next = current.join(name);
+        match fs::symlink_metadata(&next) {
+            Ok(_) => {
+                let canonical = ensure_inside(&canonical_root, &next)?;
+                if !canonical.is_dir() {
+                    return Err(PathError::NotDirectory);
+                }
+                current = canonical;
+            }
+            Err(err) if err.kind() == io::ErrorKind::NotFound => {
+                fs::create_dir(&next)?;
+                current = ensure_inside(&canonical_root, &next)?;
+            }
+            Err(err) => return Err(PathError::Io(err)),
+        }
+    }
+
+    let file_name = match file_name {
+        Component::Normal(name) => name,
+        _ => return Err(PathError::InvalidPath),
+    };
+    let target = current.join(file_name);
+    if fs::symlink_metadata(&target).is_ok() {
+        let canonical = ensure_inside(&canonical_root, &target)?;
+        if canonical.is_dir() {
+            return Err(PathError::IsDirectory);
+        }
+    }
+    Ok((relative, target))
+}

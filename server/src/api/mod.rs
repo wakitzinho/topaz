@@ -1,0 +1,66 @@
+pub mod notes;
+pub mod vaults;
+
+use axum::extract::DefaultBodyLimit;
+use axum::routing::{get, post};
+use axum::Router;
+use tower_http::trace::TraceLayer;
+
+use crate::auth;
+use crate::error::ApiError;
+use crate::AppState;
+
+pub fn build_router(state: AppState) -> Router {
+    let import_limit = (state.config.max_upload_mb as usize)
+        .saturating_mul(1024 * 1024)
+        .max(1);
+    let protected = Router::new()
+        .route(
+            "/vaults",
+            get(vaults::list_vaults).post(vaults::create_vault_handler),
+        )
+        .route(
+            "/vaults/import",
+            post(vaults::import_vault_handler).layer(DefaultBodyLimit::max(import_limit)),
+        )
+        .route("/vaults/{vault}/files", get(vaults::list_files))
+        .route(
+            "/vaults/{vault}/notes",
+            get(notes::get_note)
+                .put(notes::put_note)
+                .post(notes::create_note)
+                .delete(notes::delete_note),
+        )
+        .route_layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            auth::require_auth,
+        ));
+
+    let api = Router::new()
+        .route("/auth/login", post(auth::login))
+        .route("/auth/logout", post(auth::logout))
+        .route("/auth/session", get(auth::session))
+        .merge(protected)
+        .fallback(api_not_found)
+        .layer(axum::middleware::from_fn(auth::require_request_header));
+
+    let static_dir = state.config.static_dir.clone();
+    let index_file = static_dir.join("index.html");
+    let static_files = tower_http::services::ServeDir::new(static_dir)
+        .fallback(tower_http::services::ServeFile::new(index_file));
+
+    Router::new()
+        .route("/healthz", get(healthz))
+        .nest("/api", api)
+        .fallback_service(static_files)
+        .layer(TraceLayer::new_for_http())
+        .with_state(state)
+}
+
+async fn healthz() -> axum::Json<serde_json::Value> {
+    axum::Json(serde_json::json!({ "status": "ok" }))
+}
+
+async fn api_not_found() -> ApiError {
+    ApiError::NotFound
+}

@@ -1,0 +1,12 @@
+.git
+.gitignore
+.env
+vaults
+data
+server/target
+web/node_modules
+web/dist
+web/coverage
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm

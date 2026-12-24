@@ -1,0 +1,877 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+
+use axum::body::Body;
+use axum::http::{header, Method, Request, StatusCode};
+use axum::Router;
+use http_body_util::BodyExt;
+use serde_json::{json, Value};
+use tempfile::TempDir;
+use tower::ServiceExt;
+
+use topaz::api::build_router;
+use topaz::auth::hash_password;
+use topaz::config::Config;
+use topaz::AppState;
+
+struct TestApp {
+    router: Router,
+    state: AppState,
+    _vaults_root: TempDir,
+    _data_root: TempDir,
+    _static_root: TempDir,
+}
+
+fn shared_hash() -> &'static str {
+    static HASH: OnceLock<String> = OnceLock::new();
+    HASH.get_or_init(|| hash_password("secret").expect("hash password"))
+}
+
+fn fixture_with(secure_cookies: bool) -> TestApp {
+    let vaults_root = tempfile::tempdir().unwrap();
+    let data_root = tempfile::tempdir().unwrap();
+    let static_root = tempfile::tempdir().unwrap();
+    fs::write(
+        static_root.path().join("index.html"),
+        "<!doctype html><title>topaz</title>",
+    )
+    .unwrap();
+    fs::create_dir_all(vaults_root.path().join("main")).unwrap();
+
+    let config = Config {
+        host: "127.0.0.1".parse().unwrap(),
+        port: 0,
+        vaults_dir: vaults_root.path().to_path_buf(),
+        data_dir: data_root.path().to_path_buf(),
+        password: None,
+        password_hash: Some(shared_hash().to_string()),
+        session_secret: "test-session-secret-0123456789".to_string(),
+        secure_cookies,
+        max_upload_mb: 10,
+        log: "off".to_string(),
+        static_dir: static_root.path().to_path_buf(),
+    };
+    let state = AppState::new(config).unwrap();
+    let router = build_router(state.clone());
+    TestApp {
+        router,
+        state,
+        _vaults_root: vaults_root,
+        _data_root: data_root,
+        _static_root: static_root,
+    }
+}
+
+fn fixture() -> TestApp {
+    fixture_with(false)
+}
+
+impl TestApp {
+    fn vault_root(&self) -> PathBuf {
+        self.state.find_vault("main").unwrap().root
+    }
+
+    fn write_note(&self, rel: &str, content: &str) {
+        let path = self.vault_root().join(rel);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).unwrap();
+        }
+        fs::write(path, content).unwrap();
+    }
+}
+
+fn json_request(method: Method, uri: &str, body: Option<Value>) -> Request<Body> {
+    let mut builder = Request::builder()
+        .method(method)
+        .uri(uri)
+        .header("x-topaz-request", "1");
+    match body {
+        Some(value) => {
+            builder = builder.header(header::CONTENT_TYPE, "application/json");
+            builder.body(Body::from(value.to_string())).unwrap()
+        }
+        None => builder.body(Body::empty()).unwrap(),
+    }
+}
+
+fn with_cookie(mut request: Request<Body>, cookie: &str) -> Request<Body> {
+    request
+        .headers_mut()
+        .insert(header::COOKIE, cookie.parse().unwrap());
+    request
+}
+
+async fn send(app: &Router, request: Request<Body>) -> (StatusCode, axum::http::HeaderMap, Value) {
+    let response = app.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let headers = response.headers().clone();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    let body = serde_json::from_slice(&bytes)
+        .unwrap_or_else(|_| Value::String(String::from_utf8_lossy(&bytes).into_owned()));
+    (status, headers, body)
+}
+
+async fn login(app: &Router) -> String {
+    let (status, headers, _) = send(
+        app,
+        json_request(
+            Method::POST,
+            "/api/auth/login",
+            Some(json!({ "password": "secret" })),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let set_cookie = headers
+        .get(header::SET_COOKIE)
+        .expect("set-cookie header")
+        .to_str()
+        .unwrap();
+    set_cookie.split(';').next().unwrap().to_string()
+}
+
+#[tokio::test]
+async fn healthz_works() {
+    let app = fixture();
+    let (status, _, body) = send(
+        &app.router,
+        Request::builder()
+            .uri("/healthz")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["status"], "ok");
+}
+
+#[tokio::test]
+async fn auth_login_session_and_guards() {
+    let app = fixture();
+
+    let (status, _, _) = send(
+        &app.router,
+        json_request(
+            Method::POST,
+            "/api/auth/login",
+            Some(json!({ "password": "wrong" })),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    // Missing CSRF header on a mutation is rejected.
+    let missing_header = Request::builder()
+        .method(Method::POST)
+        .uri("/api/auth/login")
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(json!({ "password": "secret" }).to_string()))
+        .unwrap();
+    let (status, _, _) = send(&app.router, missing_header).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    // Session endpoint reports false without a cookie.
+    let (status, _, body) = send(
+        &app.router,
+        Request::builder()
+            .uri("/api/auth/session")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["authenticated"], false);
+
+    // Protected route without cookie is rejected.
+    let (status, _, _) = send(
+        &app.router,
+        Request::builder()
+            .uri("/api/vaults")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    let cookie = login(&app.router).await;
+    let (status, headers, body) = send(
+        &app.router,
+        with_cookie(
+            Request::builder()
+                .uri("/api/auth/session")
+                .body(Body::empty())
+                .unwrap(),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["authenticated"], true);
+    let raw_cookie = headers.get(header::SET_COOKIE);
+    assert!(raw_cookie.is_none());
+    // The login response itself sets an HttpOnly SameSite=Lax cookie.
+    let (_, headers, _) = send(
+        &app.router,
+        json_request(
+            Method::POST,
+            "/api/auth/login",
+            Some(json!({ "password": "secret" })),
+        ),
+    )
+    .await;
+    let raw = headers
+        .get(header::SET_COOKIE)
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_string();
+    assert!(raw.contains("HttpOnly"));
+    assert!(raw.contains("SameSite=Lax"));
+    assert!(!raw.contains("Secure"));
+
+    // Session cookie grants access to vault list.
+    let (status, _, body) = send(
+        &app.router,
+        with_cookie(
+            Request::builder()
+                .uri("/api/vaults")
+                .body(Body::empty())
+                .unwrap(),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["vaults"][0]["name"], "main");
+
+    // Logout clears the cookie.
+    let (status, headers, _) = send(
+        &app.router,
+        with_cookie(
+            json_request(Method::POST, "/api/auth/logout", None),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let cleared = headers.get(header::SET_COOKIE).unwrap().to_str().unwrap();
+    assert!(cleared.contains("Max-Age=0"));
+}
+
+#[tokio::test]
+async fn secure_cookie_flag_is_applied() {
+    let app = fixture_with(true);
+    let (status, headers, _) = send(
+        &app.router,
+        json_request(
+            Method::POST,
+            "/api/auth/login",
+            Some(json!({ "password": "secret" })),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let raw = headers.get(header::SET_COOKIE).unwrap().to_str().unwrap();
+    assert!(raw.contains("; Secure"));
+}
+
+#[tokio::test]
+async fn login_is_rate_limited_per_ip() {
+    let app = fixture();
+    for _ in 0..5 {
+        let (status, _, _) = send(
+            &app.router,
+            json_request(
+                Method::POST,
+                "/api/auth/login",
+                Some(json!({ "password": "wrong" })),
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+    let (status, _, _) = send(
+        &app.router,
+        json_request(
+            Method::POST,
+            "/api/auth/login",
+            Some(json!({ "password": "secret" })),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+}
+
+#[tokio::test]
+async fn file_tree_lists_notes_and_folders() {
+    let app = fixture();
+    app.write_note("welcome.md", "# Welcome\n");
+    app.write_note("alpha.md", "alpha");
+    app.write_note("sub/child.md", "child");
+    app.write_note(".hidden/secret.md", "hidden");
+    fs::write(app.vault_root().join("image.png"), b"not shown").unwrap();
+    fs::write(app.vault_root().join("notes.txt"), "ignored").unwrap();
+
+    let cookie = login(&app.router).await;
+    let (status, _, body) = send(
+        &app.router,
+        with_cookie(
+            Request::builder()
+                .uri("/api/vaults/main/files")
+                .body(Body::empty())
+                .unwrap(),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let entries = body["entries"].as_array().unwrap();
+    let names: Vec<&str> = entries
+        .iter()
+        .map(|e| e["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, vec!["sub", "alpha.md", "welcome.md"]);
+    assert_eq!(entries[0]["kind"], "folder");
+    assert_eq!(entries[1]["kind"], "note");
+    assert_eq!(entries[1]["path"], "alpha.md");
+
+    let (status, _, body) = send(
+        &app.router,
+        with_cookie(
+            Request::builder()
+                .uri("/api/vaults/main/files?path=sub")
+                .body(Body::empty())
+                .unwrap(),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["entries"][0]["path"], "sub/child.md");
+
+    // Traversal and absolute paths are rejected.
+    for bad in ["..", "/etc", "sub/../../etc", "sub\\child"] {
+        let uri = format!("/api/vaults/main/files?path={}", url_fragment(bad));
+        let (status, _, _) = send(
+            &app.router,
+            with_cookie(
+                Request::builder().uri(uri).body(Body::empty()).unwrap(),
+                &cookie,
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "bad path: {bad}");
+    }
+}
+
+fn url_fragment(value: &str) -> String {
+    value
+        .replace('%', "%25")
+        .replace('/', "%2F")
+        .replace('\\', "%5C")
+        .replace('#', "%23")
+        .replace(' ', "%20")
+}
+
+#[tokio::test]
+async fn note_crud_and_conflict_detection() {
+    let app = fixture();
+    app.write_note("hello.md", "# Hello\n\nfirst body\n");
+    let cookie = login(&app.router).await;
+
+    let (status, _, note) = send(
+        &app.router,
+        with_cookie(
+            Request::builder()
+                .uri("/api/vaults/main/notes?path=hello.md")
+                .body(Body::empty())
+                .unwrap(),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(note["title"], "Hello");
+    assert_eq!(note["content"], "# Hello\n\nfirst body\n");
+    let first_hash = note["hash"].as_str().unwrap().to_string();
+    assert_eq!(first_hash.len(), 64);
+
+    // Update with matching base hash.
+    let (status, _, updated) = send(
+        &app.router,
+        with_cookie(
+            json_request(
+                Method::PUT,
+                "/api/vaults/main/notes",
+                Some(json!({
+                    "path": "hello.md",
+                    "content": "# Hello\n\nupdated body\n",
+                    "baseHash": first_hash,
+                })),
+            ),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(updated["content"], "# Hello\n\nupdated body\n");
+    let second_hash = updated["hash"].as_str().unwrap().to_string();
+    assert_ne!(first_hash, second_hash);
+    assert_eq!(
+        fs::read_to_string(app.vault_root().join("hello.md")).unwrap(),
+        "# Hello\n\nupdated body\n"
+    );
+
+    // Stale hash conflicts and returns the current disk content.
+    let (status, _, conflict) = send(
+        &app.router,
+        with_cookie(
+            json_request(
+                Method::PUT,
+                "/api/vaults/main/notes",
+                Some(json!({
+                    "path": "hello.md",
+                    "content": "my stale edit",
+                    "baseHash": first_hash,
+                })),
+            ),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(conflict["current"]["content"], "# Hello\n\nupdated body\n");
+    assert_eq!(conflict["current"]["hash"], second_hash);
+    assert_eq!(
+        fs::read_to_string(app.vault_root().join("hello.md")).unwrap(),
+        "# Hello\n\nupdated body\n"
+    );
+
+    // Create a new note.
+    let (status, _, created) = send(
+        &app.router,
+        with_cookie(
+            json_request(
+                Method::POST,
+                "/api/vaults/main/notes",
+                Some(json!({
+                    "path": "folder/new.md",
+                    "content": "# New\n\nhello",
+                })),
+            ),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(created["title"], "New");
+    assert!(app.vault_root().join("folder/new.md").exists());
+
+    // Creating the same note again conflicts.
+    let (status, _, _) = send(
+        &app.router,
+        with_cookie(
+            json_request(
+                Method::POST,
+                "/api/vaults/main/notes",
+                Some(json!({ "path": "folder/new.md", "content": "dup" })),
+            ),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+
+    // Delete.
+    let (status, _, _) = send(
+        &app.router,
+        with_cookie(
+            json_request(
+                Method::DELETE,
+                "/api/vaults/main/notes?path=folder/new.md",
+                None,
+            ),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert!(!app.vault_root().join("folder/new.md").exists());
+
+    let (status, _, _) = send(
+        &app.router,
+        with_cookie(
+            Request::builder()
+                .uri("/api/vaults/main/notes?path=folder/new.md")
+                .body(Body::empty())
+                .unwrap(),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn note_paths_are_guarded() {
+    let app = fixture();
+    app.write_note("ok.md", "ok");
+    let cookie = login(&app.router).await;
+
+    for bad in ["../outside.md", "/etc/passwd.md", "ok.txt", "a/../../b.md"] {
+        let uri = format!("/api/vaults/main/notes?path={}", url_fragment(bad));
+        let (status, _, _) = send(
+            &app.router,
+            with_cookie(
+                Request::builder().uri(uri).body(Body::empty()).unwrap(),
+                &cookie,
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "bad note path: {bad}");
+    }
+
+    // A symlink inside the vault pointing outside must never be followed.
+    let outside = tempfile::tempdir().unwrap();
+    let secret = outside.path().join("secret.md");
+    fs::write(&secret, "top secret").unwrap();
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&secret, app.vault_root().join("escape.md")).unwrap();
+        let (status, _, _) = send(
+            &app.router,
+            with_cookie(
+                Request::builder()
+                    .uri("/api/vaults/main/notes?path=escape.md")
+                    .body(Body::empty())
+                    .unwrap(),
+                &cookie,
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+
+        let (status, _, _) = send(
+            &app.router,
+            with_cookie(
+                json_request(
+                    Method::PUT,
+                    "/api/vaults/main/notes",
+                    Some(json!({
+                        "path": "escape.md",
+                        "content": "overwrite",
+                        "baseHash": null,
+                    })),
+                ),
+                &cookie,
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(fs::read_to_string(&secret).unwrap(), "top secret");
+    }
+}
+
+#[tokio::test]
+async fn unknown_vault_and_static_fallback() {
+    let app = fixture();
+    let cookie = login(&app.router).await;
+
+    let (status, _, _) = send(
+        &app.router,
+        with_cookie(
+            Request::builder()
+                .uri("/api/vaults/missing/files")
+                .body(Body::empty())
+                .unwrap(),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    let (status, _, body) = send(
+        &app.router,
+        Request::builder()
+            .uri("/api/does-not-exist")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert!(body["error"].is_string());
+
+    // Non-API paths fall back to the SPA index.html.
+    let (status, _, body) = send(
+        &app.router,
+        Request::builder()
+            .uri("/v/main/n/hello.md")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body.as_str(), Some("<!doctype html><title>topaz</title>"));
+}
+
+fn multipart_body(boundary: &str, parts: &[(&str, Option<&str>, &[u8])]) -> Vec<u8> {
+    let mut body = Vec::new();
+    for (name, filename, content) in parts {
+        body.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
+        match filename {
+            Some(filename) => {
+                body.extend_from_slice(
+                    format!(
+                        "Content-Disposition: form-data; name=\"{name}\"; filename=\"{filename}\"\r\nContent-Type: application/octet-stream\r\n\r\n"
+                    )
+                    .as_bytes(),
+                );
+            }
+            None => {
+                body.extend_from_slice(
+                    format!("Content-Disposition: form-data; name=\"{name}\"\r\n\r\n").as_bytes(),
+                );
+            }
+        }
+        body.extend_from_slice(content);
+        body.extend_from_slice(b"\r\n");
+    }
+    body.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
+    body
+}
+
+fn multipart_request(
+    uri: &str,
+    boundary: &str,
+    parts: &[(&str, Option<&str>, &[u8])],
+    cookie: &str,
+) -> Request<Body> {
+    Request::builder()
+        .method(Method::POST)
+        .uri(uri)
+        .header("x-topaz-request", "1")
+        .header(
+            header::CONTENT_TYPE,
+            format!("multipart/form-data; boundary={boundary}"),
+        )
+        .header(header::COOKIE, cookie)
+        .body(Body::from(multipart_body(boundary, parts)))
+        .unwrap()
+}
+
+async fn vault_names(app: &Router, cookie: &str) -> Vec<String> {
+    let (status, _, body) = send(
+        app,
+        with_cookie(
+            Request::builder()
+                .uri("/api/vaults")
+                .body(Body::empty())
+                .unwrap(),
+            cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    body["vaults"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|vault| vault["name"].as_str().unwrap().to_string())
+        .collect()
+}
+
+#[tokio::test]
+async fn vault_creation_validates_and_refreshes_index() {
+    let app = fixture();
+    let cookie = login(&app.router).await;
+
+    let (status, _, created) = send(
+        &app.router,
+        with_cookie(
+            json_request(
+                Method::POST,
+                "/api/vaults",
+                Some(json!({ "name": " notes " })),
+            ),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(created["name"], "notes");
+    assert!(app.state.config.vaults_dir.join("notes").is_dir());
+    assert!(app.state.find_vault("notes").is_some());
+    assert_eq!(
+        vault_names(&app.router, &cookie).await,
+        vec!["main", "notes"]
+    );
+
+    let (status, _, conflict) = send(
+        &app.router,
+        with_cookie(
+            json_request(
+                Method::POST,
+                "/api/vaults",
+                Some(json!({ "name": "notes" })),
+            ),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert!(conflict["error"]
+        .as_str()
+        .unwrap()
+        .contains("already exists"));
+
+    let too_long = "a".repeat(81);
+    for bad in [
+        "",
+        "   ",
+        ".hidden",
+        "..",
+        "../escape",
+        "a/b",
+        "a\\b",
+        "bad:name",
+        "trailing.",
+        too_long.as_str(),
+    ] {
+        let (status, _, body) = send(
+            &app.router,
+            with_cookie(
+                json_request(Method::POST, "/api/vaults", Some(json!({ "name": bad }))),
+                &cookie,
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "bad vault name: {bad:?}");
+        assert!(body["error"].is_string());
+    }
+    assert_eq!(
+        vault_names(&app.router, &cookie).await,
+        vec!["main", "notes"]
+    );
+}
+
+#[tokio::test]
+async fn vault_import_copies_folder_upload() {
+    let app = fixture();
+    let cookie = login(&app.router).await;
+    let boundary = "----topaz-test-boundary";
+    let png = [0x89u8, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
+
+    let parts: Vec<(&str, Option<&str>, &[u8])> = vec![
+        ("name", None, b"imported"),
+        ("path", None, b"welcome.md"),
+        ("file", Some("welcome.md"), b"# Welcome\n"),
+        ("path", None, b"docs/child.md"),
+        ("file", Some("child.md"), b"# Child\n"),
+        ("path", None, b".obsidian/app.json"),
+        ("file", Some("app.json"), b"{\"legacyEditor\":false}"),
+        ("path", None, b"assets/pixel.png"),
+        ("file", Some("pixel.png"), &png),
+    ];
+    let (status, _, created) = send(
+        &app.router,
+        multipart_request("/api/vaults/import", boundary, &parts, &cookie),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(created["name"], "imported");
+
+    let vault = app.state.find_vault("imported").unwrap();
+    assert_eq!(
+        fs::read_to_string(vault.root.join("welcome.md")).unwrap(),
+        "# Welcome\n"
+    );
+    assert_eq!(
+        fs::read_to_string(vault.root.join("docs/child.md")).unwrap(),
+        "# Child\n"
+    );
+    assert_eq!(
+        fs::read_to_string(vault.root.join(".obsidian/app.json")).unwrap(),
+        "{\"legacyEditor\":false}"
+    );
+    assert_eq!(fs::read(vault.root.join("assets/pixel.png")).unwrap(), png);
+    assert_eq!(
+        vault_names(&app.router, &cookie).await,
+        vec!["imported", "main"]
+    );
+
+    // Importing the same name again conflicts and leaves the original intact.
+    let (status, _, _) = send(
+        &app.router,
+        multipart_request(
+            "/api/vaults/import",
+            boundary,
+            &[
+                ("name", None, b"imported"),
+                ("path", None, b"welcome.md"),
+                ("file", Some("welcome.md"), b"overwrite"),
+            ],
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(
+        fs::read_to_string(vault.root.join("welcome.md")).unwrap(),
+        "# Welcome\n"
+    );
+
+    // Path traversal inside an import is rejected and leaves no vault behind.
+    let (status, _, _) = send(
+        &app.router,
+        multipart_request(
+            "/api/vaults/import",
+            boundary,
+            &[
+                ("name", None, b"badimport"),
+                ("path", None, b"../escape.md"),
+                ("file", Some("escape.md"), b"nope"),
+            ],
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(app.state.find_vault("badimport").is_none());
+    assert!(!app.state.config.vaults_dir.join("escape.md").exists());
+    let leftovers: Vec<_> = fs::read_dir(&app.state.config.vaults_dir)
+        .unwrap()
+        .filter_map(|entry| entry.ok())
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.starts_with(".topaz-import-"))
+        .collect();
+    assert!(leftovers.is_empty(), "staging leftovers: {leftovers:?}");
+    assert_eq!(
+        vault_names(&app.router, &cookie).await,
+        vec!["imported", "main"]
+    );
+}
+
+#[tokio::test]
+async fn vault_import_rejects_oversized_uploads() {
+    let app = fixture();
+    let cookie = login(&app.router).await;
+    let boundary = "----topaz-oversize-boundary";
+    let oversized = vec![b'x'; 11 * 1024 * 1024];
+    let parts: Vec<(&str, Option<&str>, &[u8])> = vec![
+        ("name", None, b"huge"),
+        ("path", None, b"big.bin"),
+        ("file", Some("big.bin"), &oversized),
+    ];
+    let (status, _, body) = send(
+        &app.router,
+        multipart_request("/api/vaults/import", boundary, &parts, &cookie),
+    )
+    .await;
+    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+    assert!(body["error"].is_string());
+    assert!(app.state.find_vault("huge").is_none());
+}
+
+#[allow(dead_code)]
+fn _ensure_path_type(_: &Path) {}

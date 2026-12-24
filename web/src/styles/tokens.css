@@ -1,0 +1,81 @@
+/* Topaz design tokens. Dark only. Follow docs/DESIGN.md. */
+:root {
+  color-scheme: dark;
+
+  /* Surfaces */
+  --bg-app: #100e0c;
+  --bg-surface: #16130f;
+  --bg-editor: #1a1713;
+  --bg-elevated: #211d17;
+  --bg-hover: #26211a;
+  --bg-active: #2d271e;
+  --bg-selected: rgba(232, 163, 61, 0.12);
+
+  /* Borders */
+  --border-hairline: #241f18;
+  --border-default: #322b21;
+  --border-strong: #463c2c;
+
+  /* Text */
+  --text-primary: #ede7db;
+  --text-secondary: #a99f8d;
+  --text-muted: #706858;
+  --text-inverse: #14110c;
+
+  /* Imperial gold topaz */
+  --accent: #e8a33d;
+  --accent-hover: #f2b552;
+  --accent-active: #cf8b28;
+  --accent-soft: rgba(232, 163, 61, 0.14);
+  --accent-ring: rgba(232, 163, 61, 0.45);
+
+  /* Semantic status only */
+  --danger: #e5534b;
+  --success: #57ab6d;
+
+  /* Typography */
+  --font-ui: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-content: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Elevation */
+  --shadow-elevated: 0 12px 32px rgba(0, 0, 0, 0.45);
+
+  /* Motion */
+  --motion-fast: 120ms;
+  --motion-panel: 160ms;
+  --motion-modal: 200ms;
+  --ease-topaz: cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* Tailwind v4 color/typography utilities mapped onto the tokens above. */
+@theme inline {
+  --color-app: var(--bg-app);
+  --color-surface: var(--bg-surface);
+  --color-editor: var(--bg-editor);
+  --color-elevated: var(--bg-elevated);
+  --color-hover: var(--bg-hover);
+  --color-active: var(--bg-active);
+  --color-selected: var(--bg-selected);
+
+  --color-hairline: var(--border-hairline);
+  --color-line: var(--border-default);
+  --color-line-strong: var(--border-strong);
+
+  --color-primary: var(--text-primary);
+  --color-secondary: var(--text-secondary);
+  --color-muted: var(--text-muted);
+  --color-inverse: var(--text-inverse);
+
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-active: var(--accent-active);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-ring: var(--accent-ring);
+  --color-danger: var(--danger);
+  --color-success: var(--success);
+
+  --font-sans: var(--font-ui);
+  --font-content: var(--font-content);
+  --font-code: var(--font-mono);
+}

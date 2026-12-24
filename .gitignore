@@ -1,0 +1,20 @@
+# Rust
+/server/target/
+
+# Node
+/web/node_modules/
+/web/dist/
+*.tsbuildinfo
+
+# Local env and runtime data
+.env
+/vaults/
+/data/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+
+# Editors / OS
+.DS_Store
+.idea/
+.vscode/
