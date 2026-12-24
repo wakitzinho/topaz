@@ -1464,7 +1464,10 @@ export function livePreview(options: LivePreviewOptions = {}): Extension {
       const selectionChanged =
         tr.selection !== undefined || tr.startState.selection !== tr.state.selection;
       const focused = tr.state.field(focusedField);
-      const focusChanged = tr.startState.field(focusedField) !== focused;
+      // When the extension is reconfigured (e.g. tag colors change), the new
+      // field does not exist in the start state yet.
+      const previousFocused = tr.startState.field(focusedField, false);
+      const focusChanged = previousFocused !== focused;
       if (tr.docChanged || selectionChanged || focusChanged || tree !== syntaxTree(tr.startState)) {
         return buildLivePreviewDecorations(tr.state, tree, { ...options, focused });
       }
