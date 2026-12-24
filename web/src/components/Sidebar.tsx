@@ -5,12 +5,14 @@ import { useNavigate } from 'react-router-dom';
 import {
   ChevronDown,
   ChevronsDownUp,
+  FolderPlus,
   LogOut,
   PanelLeft,
   RefreshCw,
   SquarePen,
 } from 'lucide-react';
 import { FileTree } from './FileTree';
+import { NewFolderDialog } from './FileDialogs';
 import { GemMark } from './GemMark';
 import { useLogout } from '../lib/hooks';
 import { vaultRoute } from '../lib/routes';
@@ -22,6 +24,8 @@ interface SidebarProps {
   open: boolean;
   width: number;
   activePath: string | null;
+  onOpenNote: (path: string, newTab?: boolean) => void;
+  onPathMoved: (from: string, to: string) => void;
   onCreateNote: () => void;
   creating: boolean;
   createError: string | null;
@@ -34,6 +38,8 @@ export function Sidebar({
   open,
   width,
   activePath,
+  onOpenNote,
+  onPathMoved,
   onCreateNote,
   creating,
   createError,
@@ -43,6 +49,7 @@ export function Sidebar({
   const queryClient = useQueryClient();
   const logoutMutation = useLogout();
   const [treeResetKey, setTreeResetKey] = useState(0);
+  const [newFolderOpen, setNewFolderOpen] = useState(false);
 
   const options = vaults.some((item) => item.name === vault)
     ? vaults
@@ -103,6 +110,15 @@ export function Sidebar({
           <button
             type="button"
             className="topaz-icon-btn"
+            aria-label="new folder"
+            title="new folder"
+            onClick={() => setNewFolderOpen(true)}
+          >
+            <FolderPlus size={16} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="topaz-icon-btn"
             aria-label="refresh files"
             title="refresh files"
             onClick={refreshTree}
@@ -131,6 +147,8 @@ export function Sidebar({
             key={treeResetKey}
             vault={vault}
             activePath={activePath}
+            onOpenNote={onOpenNote}
+            onPathMoved={onPathMoved}
             onCreateNote={onCreateNote}
             creating={creating}
           />
@@ -169,6 +187,9 @@ export function Sidebar({
           </button>
         </div>
       </div>
+      {newFolderOpen ? (
+        <NewFolderDialog vault={vault} onClose={() => setNewFolderOpen(false)} />
+      ) : null}
     </aside>
   );
 }

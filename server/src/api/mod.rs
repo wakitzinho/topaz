@@ -25,6 +25,12 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/vaults/{vault}/files", get(vaults::list_files))
         .route(
+            "/vaults/{vault}/folders",
+            post(vaults::create_folder_handler),
+        )
+        .route("/vaults/{vault}/notes/move", post(notes::move_note_handler))
+        .route("/vaults/{vault}/notes/copy", post(notes::copy_note_handler))
+        .route(
             "/vaults/{vault}/notes",
             get(notes::get_note)
                 .put(notes::put_note)

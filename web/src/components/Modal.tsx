@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 
 interface ModalProps {
   children: ReactNode;
@@ -81,7 +82,7 @@ export function Modal({ children, onClose, labelledBy }: ModalProps) {
     };
   }, []);
 
-  return (
+  return createPortal(
     <div
       className="topaz-modal-backdrop"
       onMouseDown={(event) => {
@@ -100,6 +101,7 @@ export function Modal({ children, onClose, labelledBy }: ModalProps) {
       >
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

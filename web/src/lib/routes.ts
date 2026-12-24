@@ -82,3 +82,62 @@ export function copyPathFor(path: string, attempt: number): string {
 export function untitledPath(index: number): string {
   return index <= 1 ? 'untitled.md' : `untitled-${index}.md`;
 }
+
+export function parentDir(path: string): string {
+  const slash = path.lastIndexOf('/');
+  return slash >= 0 ? path.slice(0, slash) : '';
+}
+
+export function fileName(path: string): string {
+  const slash = path.lastIndexOf('/');
+  return slash >= 0 ? path.slice(slash + 1) : path;
+}
+
+export function replaceFileName(path: string, name: string): string {
+  return joinVaultPath(parentDir(path), name);
+}
+
+export function noteTitleFromPath(path: string): string {
+  const name = fileName(path);
+  return name.toLowerCase().endsWith('.md') ? name.slice(0, -3) : name;
+}
+
+export function markdownName(name: string): string {
+  return name.toLowerCase().endsWith('.md') ? name : `${name}.md`;
+}
+
+const INVALID_ENTRY_CHARS = /[<>:"|?*]/;
+
+export function validateEntryName(name: string): string | null {
+  const trimmed = name.trim();
+  if (!trimmed) return 'name is required';
+  if (trimmed === '.' || trimmed === '..') return 'that name is not allowed';
+  if (trimmed.startsWith('.')) return 'names cannot start with a dot';
+  if (trimmed.endsWith('.')) return 'names cannot end with a dot';
+  if (trimmed.includes('/')) return 'use the move action to change folders';
+  if (
+    INVALID_ENTRY_CHARS.test(trimmed) ||
+    Array.from(trimmed).some((char) => {
+      const code = char.charCodeAt(0);
+      return code < 32 || code === 127;
+    })
+  ) {
+    return 'name contains characters that are not allowed';
+  }
+  if (trimmed.length > 120) return 'name is too long';
+  return null;
+}
+
+export function validateFolderPathInput(value: string): string | null {
+  const trimmed = value.trim();
+  if (!trimmed) return 'folder name is required';
+  if (trimmed.startsWith('/') || trimmed.endsWith('/')) return 'folder path cannot start or end with /';
+  const segments = trimmed.split('/');
+  for (const segment of segments) {
+    if (!segment.trim()) return 'folder path cannot contain empty folders';
+    if (segment !== segment.trim()) return 'folder names cannot start or end with spaces';
+    const error = validateEntryName(segment);
+    if (error) return error;
+  }
+  return null;
+}

@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -19,13 +19,18 @@ import { ApiError, getNote, listVaults } from '../lib/api';
 import { formatWords, saveStatusLabel } from '../lib/format';
 import type { SaveStatus, TextStats } from '../lib/format';
 import { useCreateNote, useLogout } from '../lib/hooks';
-import { noteRoute, parseWorkspacePath, vaultRoute } from '../lib/routes';
+import {
+  noteRoute,
+  noteTitleFromPath,
+  parseWorkspacePath,
+  vaultRoute,
+} from '../lib/routes';
 import {
   LEFT_SIDEBAR_MAX,
   LEFT_SIDEBAR_MIN,
   useUiStore,
 } from '../lib/store';
-import type { Vault } from '../lib/types';
+import type { Note, Vault } from '../lib/types';
 import { EmptyState } from './EmptyState';
 import { NoteEditor } from './NoteEditor';
 import { QuickSwitcher } from './QuickSwitcher';
@@ -46,6 +51,21 @@ function useIsMobile(): boolean {
   }, []);
 
   return isMobile;
+}
+
+function TabTitle({ vault, path }: { vault: string; path: string }) {
+  const queryClient = useQueryClient();
+  const cached = queryClient.getQueryData<Note>(['note', vault, path]);
+  const noteQuery = useQuery({
+    queryKey: ['note', vault, path],
+    queryFn: () => getNote(vault, path),
+    enabled: !cached,
+    staleTime: 30_000,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+  const title = noteQuery.data?.title ?? cached?.title ?? noteTitleFromPath(path);
+  return <>{title}</>;
 }
 
 export function WorkspaceRoute() {
@@ -112,6 +132,47 @@ function Workspace({ vault, notePath }: WorkspaceProps) {
 
   const [status, setStatus] = useState<SaveStatus>('saved');
   const [stats, setStats] = useState<TextStats>({ words: 0, chars: 0 });
+  const [tabs, setTabs] = useState<string[]>(() => (notePath ? [notePath] : []));
+
+  const visibleTabs = useMemo(() => {
+    if (!notePath || tabs.includes(notePath)) return tabs;
+    return [...tabs, notePath];
+  }, [notePath, tabs]);
+
+  const tabTrackRef = useRef<HTMLDivElement>(null);
+  const [tabIndicator, setTabIndicator] = useState({ left: 0, width: 0 });
+  const [tabIndicatorReady, setTabIndicatorReady] = useState(false);
+
+  useLayoutEffect(() => {
+    const track = tabTrackRef.current;
+    let active: HTMLElement | null = null;
+    const update = () => {
+      active = track?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]') ?? null;
+      if (!active) return;
+      const next = { left: active.offsetLeft, width: active.offsetWidth };
+      setTabIndicator((current) =>
+        current.left === next.left && current.width === next.width ? current : next,
+      );
+    };
+    update();
+    let frame = 0;
+    if (!tabIndicatorReady) {
+      frame = window.requestAnimationFrame(() => {
+        update();
+        setTabIndicatorReady(true);
+      });
+    }
+    const observer =
+      track && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(update) : null;
+    if (track && observer) observer.observe(track);
+    if (active && observer) observer.observe(active);
+    window.addEventListener('resize', update);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      observer?.disconnect();
+      window.removeEventListener('resize', update);
+    };
+  }, [visibleTabs, notePath, tabIndicatorReady]);
 
   const entriesRef = useRef([{ key: location.key, path: location.pathname }]);
   const [historyIndex, setHistoryIndex] = useState(0);
@@ -168,9 +229,64 @@ function Workspace({ vault, notePath }: WorkspaceProps) {
     refetchOnWindowFocus: false,
   });
 
-  const createNoteMutation = useCreateNote(vault);
+  const openCreatedNote = useCallback(
+    (note: Note) => {
+      setTabs((current) => {
+        const withActive =
+          notePath && !current.includes(notePath) ? [...current, notePath] : current;
+        return withActive.includes(note.path) ? withActive : [...withActive, note.path];
+      });
+      navigate(noteRoute(vault, note.path));
+    },
+    [navigate, notePath, vault],
+  );
+
+  const createNoteMutation = useCreateNote(vault, openCreatedNote);
   const mutateCreateNote = createNoteMutation.mutate;
   const creatingNote = createNoteMutation.isPending;
+
+  const openNote = useCallback(
+    (path: string, newTab = false) => {
+      if (path !== notePath) {
+        setTabs((current) => {
+          const withActive =
+            notePath && !current.includes(notePath) ? [...current, notePath] : current;
+          if (withActive.includes(path)) return withActive;
+          if (newTab) return [...withActive, path];
+          const activeIndex = notePath ? withActive.indexOf(notePath) : -1;
+          if (activeIndex >= 0) {
+            const next = [...withActive];
+            next[activeIndex] = path;
+            return next;
+          }
+          return [...withActive, path];
+        });
+        navigate(noteRoute(vault, path));
+      }
+    },
+    [navigate, notePath, vault],
+  );
+
+  const notePathRef = useRef(notePath);
+  useLayoutEffect(() => {
+    notePathRef.current = notePath;
+  }, [notePath]);
+
+  const handlePathMoved = useCallback(
+    (from: string, to: string) => {
+      const activePath = notePathRef.current;
+      setTabs((current) => {
+        const withActive =
+          activePath && !current.includes(activePath) ? [...current, activePath] : current;
+        const mapped = withActive.map((path) => (path === from ? to : path));
+        return mapped.filter((path, index) => mapped.indexOf(path) === index);
+      });
+      if (activePath === from) {
+        navigate(noteRoute(vault, to), { replace: true });
+      }
+    },
+    [navigate, vault],
+  );
 
   useEffect(() => {
     const title = noteQuery.data?.title;
@@ -208,10 +324,23 @@ function Workspace({ vault, notePath }: WorkspaceProps) {
     if (historyIndex < historyLength - 1) navigate(1);
   }, [historyIndex, historyLength, navigate]);
 
-  const closeTab = useCallback(() => {
-    if (!notePath) return;
-    navigate(vaultRoute(vault));
-  }, [navigate, notePath, vault]);
+  const closeTab = useCallback(
+    (path: string) => {
+      const index = visibleTabs.indexOf(path);
+      if (index < 0) return;
+      const remaining = visibleTabs.filter((item) => item !== path);
+      setTabs(remaining);
+      if (path === notePath) {
+        const next = remaining[index] ?? remaining[index - 1] ?? null;
+        if (next) {
+          navigate(noteRoute(vault, next));
+        } else {
+          navigate(vaultRoute(vault));
+        }
+      }
+    },
+    [navigate, notePath, vault, visibleTabs],
+  );
 
   useEffect(() => {
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
@@ -323,6 +452,8 @@ function Workspace({ vault, notePath }: WorkspaceProps) {
         open={sidebarOpen}
         width={leftWidth}
         activePath={notePath}
+        onOpenNote={openNote}
+        onPathMoved={handlePathMoved}
         onCreateNote={createNote}
         creating={creatingNote}
         createError={createError}
@@ -362,7 +493,7 @@ function Workspace({ vault, notePath }: WorkspaceProps) {
           {!sidebarOpen ? (
             <button
               type="button"
-              className="topaz-topbar-icon mb-1 ml-1 self-center"
+              className="topaz-topbar-icon ml-1 self-center"
               aria-label="toggle file sidebar"
               aria-controls="topaz-sidebar"
               aria-pressed={false}
@@ -375,27 +506,65 @@ function Workspace({ vault, notePath }: WorkspaceProps) {
           <div
             role="tablist"
             aria-label="open tabs"
-            className="topaz-scroll flex h-full min-w-0 flex-1 items-end gap-1 overflow-x-auto pl-2"
+            className="topaz-tab-strip topaz-scroll flex h-full min-w-0 flex-1 items-end gap-1 overflow-x-auto pl-3"
           >
-            <div
-              role="tab"
-              aria-selected="true"
-              className="topaz-tab"
-              title={notePath ?? 'new tab'}
-            >
-              <span className="min-w-0 flex-1 truncate">{activeTitle ?? 'new tab'}</span>
-              <button
-                type="button"
-                aria-label="close tab"
-                className="topaz-tab-close"
-                onClick={closeTab}
-              >
-                <X size={13} aria-hidden="true" />
-              </button>
+            <div ref={tabTrackRef} className="topaz-tab-track">
+              <div
+                aria-hidden="true"
+                className="topaz-tab-indicator"
+                data-ready={tabIndicatorReady ? 'true' : 'false'}
+                style={{
+                  width: `${tabIndicator.width}px`,
+                  transform: `translate3d(${tabIndicator.left}px, 0, 0)`,
+                }}
+              />
+              {visibleTabs.length === 0 ? (
+                <div role="tab" aria-selected="true" className="topaz-tab" title="new tab">
+                  <span className="min-w-0 flex-1 truncate">new tab</span>
+                </div>
+              ) : (
+                visibleTabs.map((path) => {
+                  const selected = path === notePath;
+                  return (
+                    <div
+                      key={path}
+                      role="tab"
+                      aria-selected={selected}
+                      tabIndex={0}
+                      className="topaz-tab"
+                      title={path}
+                      onClick={() => {
+                        if (!selected) navigate(noteRoute(vault, path));
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter' || event.key === ' ') {
+                          event.preventDefault();
+                          if (!selected) navigate(noteRoute(vault, path));
+                        }
+                      }}
+                    >
+                      <span className="min-w-0 flex-1 truncate">
+                        <TabTitle vault={vault} path={path} />
+                      </span>
+                      <button
+                        type="button"
+                        aria-label={`close ${noteTitleFromPath(path)}`}
+                        className="topaz-tab-close"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          closeTab(path);
+                        }}
+                      >
+                        <X size={13} aria-hidden="true" />
+                      </button>
+                    </div>
+                  );
+                })
+              )}
             </div>
             <button
               type="button"
-              className="topaz-topbar-icon mb-1 ml-1 self-center"
+              className="topaz-topbar-icon topaz-tab-add ml-1 self-center"
               aria-label="new note"
               title="new note (ctrl+n)"
               onClick={createNote}
@@ -472,7 +641,7 @@ function Workspace({ vault, notePath }: WorkspaceProps) {
                     className="topaz-menu-item"
                     onClick={() => {
                       setMenuPath(null);
-                      closeTab();
+                      if (notePath) closeTab(notePath);
                     }}
                   >
                     <X size={15} aria-hidden="true" />
@@ -598,6 +767,7 @@ function Workspace({ vault, notePath }: WorkspaceProps) {
               initialNote={noteQuery.data}
               onStatusChange={setStatus}
               onStatsChange={setStats}
+              onPathMoved={handlePathMoved}
             />
           ) : (
             <div className="flex h-full items-center justify-center text-[12px] text-muted">
@@ -613,7 +783,7 @@ function Workspace({ vault, notePath }: WorkspaceProps) {
           onClose={() => setSwitcherOpen(false)}
           onSelect={(path) => {
             setSwitcherOpen(false);
-            navigate(noteRoute(vault, path));
+            openNote(path);
           }}
         />
       ) : null}

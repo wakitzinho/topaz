@@ -8,8 +8,8 @@ use axum::Json;
 use serde::{Deserialize, Serialize};
 
 use crate::error::ApiError;
-use crate::markdown::extract_title;
-use crate::vault::fs::{atomic_write, content_hash, mtime_millis};
+use crate::markdown::{extract_title, normalize_note_heading};
+use crate::vault::fs::{atomic_write, content_hash, copy_note, move_note, mtime_millis};
 use crate::vault::path_guard::{resolve_existing_note, resolve_note_for_write, PathError};
 use crate::AppState;
 
@@ -168,7 +168,12 @@ pub async fn create_note(
             return Ok(CreateOutcome::Exists(existing));
         }
 
-        let content = payload.content.unwrap_or_default();
+        let raw_content = payload.content.unwrap_or_default();
+        let content = if raw_content.trim().is_empty() {
+            format!("# {}\n", title_for_path(&payload.path))
+        } else {
+            raw_content
+        };
         let (relative, target) = resolve_note_for_write(&vault.root, &payload.path)?;
         // Re-check after resolving in case the target appeared meanwhile.
         if target.exists() {
@@ -217,4 +222,85 @@ pub async fn delete_note(
     .await
     .map_err(|err| ApiError::Internal(anyhow::Error::new(err)))??;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileTargetRequest {
+    pub path: String,
+    pub target_path: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MoveNoteRequest {
+    pub path: String,
+    pub target_path: String,
+    pub content: Option<String>,
+}
+
+fn title_for_path(rel: &str) -> String {
+    FsPath::new(rel)
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or("untitled")
+        .to_string()
+}
+
+fn write_normalized_heading(
+    root: &FsPath,
+    rel: &str,
+    override_content: Option<&str>,
+) -> Result<(), ApiError> {
+    let (_, target) = resolve_existing_note(root, rel)?;
+    let base = match override_content {
+        Some(content) => content.to_string(),
+        None => {
+            let bytes = fs::read(&target)?;
+            match String::from_utf8(bytes) {
+                Ok(text) => text,
+                Err(_) => return Ok(()),
+            }
+        }
+    };
+    let normalized = normalize_note_heading(&base, &title_for_path(rel));
+    if override_content.is_some() || normalized != base {
+        atomic_write(&target, normalized.as_bytes())?;
+    }
+    Ok(())
+}
+
+pub async fn move_note_handler(
+    State(state): State<AppState>,
+    Path(vault_name): Path<String>,
+    Json(payload): Json<MoveNoteRequest>,
+) -> Result<Json<NoteResponse>, ApiError> {
+    let vault = state.find_vault(&vault_name).ok_or(ApiError::NotFound)?;
+    let note = tokio::task::spawn_blocking(move || -> Result<NoteResponse, ApiError> {
+        let source_title = title_for_path(&payload.path);
+        let moved_to = move_note(&vault.root, &payload.path, &payload.target_path)?;
+        if payload.content.is_some() || source_title != title_for_path(&moved_to) {
+            write_normalized_heading(&vault.root, &moved_to, payload.content.as_deref())?;
+        }
+        note_from_disk(&vault.root, &moved_to)?.ok_or(ApiError::NotFound)
+    })
+    .await
+    .map_err(|err| ApiError::Internal(anyhow::Error::new(err)))??;
+    Ok(Json(note))
+}
+
+pub async fn copy_note_handler(
+    State(state): State<AppState>,
+    Path(vault_name): Path<String>,
+    Json(payload): Json<FileTargetRequest>,
+) -> Result<Json<NoteResponse>, ApiError> {
+    let vault = state.find_vault(&vault_name).ok_or(ApiError::NotFound)?;
+    let note = tokio::task::spawn_blocking(move || -> Result<NoteResponse, ApiError> {
+        let copied_to = copy_note(&vault.root, &payload.path, &payload.target_path)?;
+        write_normalized_heading(&vault.root, &copied_to, None)?;
+        note_from_disk(&vault.root, &copied_to)?.ok_or(ApiError::NotFound)
+    })
+    .await
+    .map_err(|err| ApiError::Internal(anyhow::Error::new(err)))??;
+    Ok(Json(note))
 }

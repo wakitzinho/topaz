@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::ApiError;
 use crate::vault::create::{create_vault, import_vault, MAX_IMPORT_FILES};
-use crate::vault::fs::{list_children, FileEntry};
+use crate::vault::fs::{create_folder as create_folder_fs, list_children, FileEntry};
 use crate::AppState;
 
 #[derive(Debug, Serialize)]
@@ -141,4 +141,26 @@ pub async fn list_files(
         .await
         .map_err(|err| ApiError::Internal(anyhow::Error::new(err)))??;
     Ok(Json(FilesResponse { path, entries }))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateFolderRequest {
+    pub path: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct FolderResponse {
+    pub path: String,
+}
+
+pub async fn create_folder_handler(
+    State(state): State<AppState>,
+    Path(vault_name): Path<String>,
+    Json(payload): Json<CreateFolderRequest>,
+) -> Result<(StatusCode, Json<FolderResponse>), ApiError> {
+    let vault = state.find_vault(&vault_name).ok_or(ApiError::NotFound)?;
+    let path = tokio::task::spawn_blocking(move || create_folder_fs(&vault.root, &payload.path))
+        .await
+        .map_err(|err| ApiError::Internal(anyhow::Error::new(err)))??;
+    Ok((StatusCode::CREATED, Json(FolderResponse { path })))
 }

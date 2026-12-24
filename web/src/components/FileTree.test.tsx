@@ -1,24 +1,47 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { FileTree } from './FileTree';
-import { listFiles } from '../lib/api';
-import type { FilesResponse } from '../lib/types';
+import { copyNote, listFiles, moveNote } from '../lib/api';
+import { useBookmarkStore } from '../lib/bookmarks';
+import type { FilesResponse, Note } from '../lib/types';
 
-vi.mock('../lib/api', () => ({
-  listFiles: vi.fn(),
-}));
+vi.mock('../lib/api', () => {
+  class ApiError extends Error {
+    status: number;
+    constructor(status: number, message: string) {
+      super(message);
+      this.status = status;
+    }
+  }
+  return {
+    ApiError,
+    listFiles: vi.fn(),
+    moveNote: vi.fn(),
+    copyNote: vi.fn(),
+    createNote: vi.fn(),
+    logout: vi.fn(),
+    fileOperationErrorMessage: vi.fn((_error: unknown, fallback: string) => fallback),
+  };
+});
 
 const mockedListFiles = vi.mocked(listFiles);
+const mockedMoveNote = vi.mocked(moveNote);
+const mockedCopyNote = vi.mocked(copyNote);
 
 function LocationProbe() {
   const location = useLocation();
   return <div data-testid="location">{location.pathname}</div>;
 }
 
-function renderTree(activePath: string | null = null) {
+interface RenderOptions {
+  onOpenNote?: (path: string, newTab?: boolean) => void;
+  onPathMoved?: (from: string, to: string) => void;
+}
+
+function renderTree(activePath: string | null = null, options: RenderOptions = {}) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -28,6 +51,8 @@ function renderTree(activePath: string | null = null) {
         <FileTree
           vault="main"
           activePath={activePath}
+          onOpenNote={options.onOpenNote}
+          onPathMoved={options.onPathMoved}
           onCreateNote={() => undefined}
           creating={false}
         />
@@ -52,6 +77,10 @@ const responses: Record<string, FilesResponse> = {
   },
 };
 
+function note(path: string, title: string): Note {
+  return { path, title, content: `# ${title}\n`, hash: 'hash', mtime: 1 };
+}
+
 beforeEach(() => {
   mockedListFiles.mockReset();
   mockedListFiles.mockImplementation(async (_vault, path = '') => {
@@ -59,6 +88,14 @@ beforeEach(() => {
     if (!response) throw new Error(`unexpected path: ${path}`);
     return response;
   });
+  mockedMoveNote.mockReset();
+  mockedMoveNote.mockImplementation(async (_vault, payload) => {
+    const title = payload.targetPath.split('/').pop()?.replace(/\.md$/i, '') ?? 'note';
+    return note(payload.targetPath, title);
+  });
+  mockedCopyNote.mockReset();
+  mockedCopyNote.mockResolvedValue(note('alpha-copy.md', 'alpha'));
+  useBookmarkStore.setState({ byVault: {} });
 });
 
 describe('FileTree', () => {
@@ -122,5 +159,171 @@ describe('FileTree', () => {
     expect(await screen.findByText('no notes yet')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'new note' }));
     expect(onCreateNote).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens the requested context menu on right click', async () => {
+    const user = userEvent.setup();
+    renderTree();
+    const alpha = await screen.findByRole('treeitem', { name: /alpha/ });
+    await user.pointer({ keys: '[MouseRight]', target: alpha });
+
+    const menu = await screen.findByRole('menu', { name: 'file actions for alpha.md' });
+    expect(
+      within(menu)
+        .getAllByRole('menuitem')
+        .map((item) => item.textContent),
+    ).toEqual([
+      'open file in new tab',
+      'rename',
+      'make a copy',
+      'move file to',
+      'bookmark',
+    ]);
+  });
+
+  it('opens a file in a new tab from the context menu', async () => {
+    const user = userEvent.setup();
+    const onOpenNote = vi.fn();
+    renderTree(null, { onOpenNote });
+    const alpha = await screen.findByRole('treeitem', { name: /alpha/ });
+    await user.pointer({ keys: '[MouseRight]', target: alpha });
+    await user.click(screen.getByRole('menuitem', { name: 'open file in new tab' }));
+    expect(onOpenNote).toHaveBeenCalledWith('alpha.md', true);
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+  });
+
+  it('toggles a bookmark from the context menu', async () => {
+    const user = userEvent.setup();
+    renderTree();
+    const alpha = await screen.findByRole('treeitem', { name: /alpha/ });
+    await user.pointer({ keys: '[MouseRight]', target: alpha });
+    await user.click(screen.getByRole('menuitem', { name: 'bookmark' }));
+
+    await waitFor(() => {
+      expect(useBookmarkStore.getState().byVault.main).toEqual(['alpha.md']);
+    });
+    expect(screen.getByRole('img', { name: 'bookmarked' })).toBeInTheDocument();
+
+    await user.pointer({ keys: '[MouseRight]', target: alpha });
+    await user.click(screen.getByRole('menuitem', { name: 'remove bookmark' }));
+    await waitFor(() => {
+      expect(useBookmarkStore.getState().byVault.main).toEqual([]);
+    });
+  });
+
+  it('makes a copy next to the file', async () => {
+    const user = userEvent.setup();
+    renderTree();
+    const alpha = await screen.findByRole('treeitem', { name: /alpha/ });
+    await user.pointer({ keys: '[MouseRight]', target: alpha });
+    await user.click(screen.getByRole('menuitem', { name: 'make a copy' }));
+    await waitFor(() => {
+      expect(mockedCopyNote).toHaveBeenCalledWith('main', {
+        path: 'alpha.md',
+        targetPath: 'alpha-copy.md',
+      });
+    });
+  });
+
+  it('renames a file from the context menu dialog', async () => {
+    const user = userEvent.setup();
+    const onPathMoved = vi.fn();
+    renderTree(null, { onPathMoved });
+    const alpha = await screen.findByRole('treeitem', { name: /alpha/ });
+    await user.pointer({ keys: '[MouseRight]', target: alpha });
+    await user.click(screen.getByRole('menuitem', { name: 'rename' }));
+
+    const dialog = await screen.findByRole('dialog');
+    const input = within(dialog).getByLabelText('new name');
+    await user.clear(input);
+    await user.type(input, 'renamed');
+    await user.click(within(dialog).getByRole('button', { name: 'Rename' }));
+
+    await waitFor(() => {
+      expect(mockedMoveNote).toHaveBeenCalledWith('main', {
+        path: 'alpha.md',
+        targetPath: 'renamed.md',
+      });
+    });
+    expect(onPathMoved).toHaveBeenCalledWith('alpha.md', 'renamed.md');
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+  });
+
+  it('moves a file to a folder from the context menu dialog', async () => {
+    const user = userEvent.setup();
+    const onPathMoved = vi.fn();
+    renderTree(null, { onPathMoved });
+    const alpha = await screen.findByRole('treeitem', { name: /alpha/ });
+    await user.pointer({ keys: '[MouseRight]', target: alpha });
+    await user.click(screen.getByRole('menuitem', { name: 'move file to' }));
+
+    const dialog = await screen.findByRole('dialog');
+    const option = await within(dialog).findByRole('option', { name: 'docs' });
+    await user.click(option);
+    await user.click(within(dialog).getByRole('button', { name: 'Move' }));
+
+    await waitFor(() => {
+      expect(mockedMoveNote).toHaveBeenCalledWith('main', {
+        path: 'alpha.md',
+        targetPath: 'docs/alpha.md',
+      });
+    });
+    expect(onPathMoved).toHaveBeenCalledWith('alpha.md', 'docs/alpha.md');
+  });
+
+  it('drags a file into a folder and out to the vault root', async () => {
+    const onPathMoved = vi.fn();
+    renderTree('docs/child.md', { onPathMoved });
+    const folder = await screen.findByRole('treeitem', { name: /docs/ });
+    const alpha = screen.getByRole('treeitem', { name: /alpha/ });
+
+    const makeDataTransfer = () => {
+      const store: Record<string, string> = {};
+      let types: string[] = [];
+      return {
+        effectAllowed: 'all',
+        dropEffect: 'none',
+        get types() {
+          return types;
+        },
+        setData(type: string, value: string) {
+          store[type] = value;
+          types = Array.from(new Set([...types, type]));
+        },
+        getData(type: string) {
+          return store[type] ?? '';
+        },
+      };
+    };
+
+    const intoFolder = makeDataTransfer();
+    fireEvent.dragStart(alpha, { dataTransfer: intoFolder });
+    fireEvent.dragOver(folder, { dataTransfer: intoFolder });
+    expect(folder).toHaveAttribute('data-drop-target', 'true');
+    fireEvent.drop(folder, { dataTransfer: intoFolder });
+    await waitFor(() => {
+      expect(mockedMoveNote).toHaveBeenCalledWith('main', {
+        path: 'alpha.md',
+        targetPath: 'docs/alpha.md',
+      });
+    });
+
+    const child = await screen.findByRole('treeitem', { name: /child/ });
+    const toRoot = makeDataTransfer();
+    fireEvent.dragStart(child, { dataTransfer: toRoot });
+    const root = document.querySelector('.topaz-tree-root');
+    expect(root).not.toBeNull();
+    fireEvent.dragOver(root as Element, { dataTransfer: toRoot });
+    expect(root).toHaveAttribute('data-drop-target', 'true');
+    fireEvent.drop(root as Element, { dataTransfer: toRoot });
+    await waitFor(() => {
+      expect(mockedMoveNote).toHaveBeenCalledWith('main', {
+        path: 'docs/child.md',
+        targetPath: 'child.md',
+      });
+    });
+    expect(onPathMoved).toHaveBeenCalledWith('alpha.md', 'docs/alpha.md');
   });
 });

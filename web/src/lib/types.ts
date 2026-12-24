@@ -35,3 +35,7 @@ export interface ConflictPayload {
   error?: string;
   current?: Note | null;
 }
+
+export interface FolderResponse {
+  path: string;
+}

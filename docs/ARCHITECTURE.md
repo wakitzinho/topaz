@@ -131,8 +131,9 @@ CREATE VIRTUAL TABLE notes_fts USING fts5(
 );
 ```
 
-Frontmatter is parsed as YAML into JSON. `title` comes from frontmatter
-`title`, else the first H1, else the file stem.
+Frontmatter is parsed as YAML into JSON. Note files keep frontmatter (if any)
+at the top followed by an H1 that matches the filename stem; `title` comes from
+frontmatter `title`, else the first H1, else the file stem.
 
 Link resolution (Obsidian rules): `[[Note]]` → exact path, then relative to
 the source, then unique basename match; `[[folder/Note]]`, `[[Note#Heading]]`

@@ -1,13 +1,16 @@
 use std::fs;
 use std::io;
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
-use super::path_guard::{resolve_dir, PathError};
+use super::path_guard::{
+    ensure_inside, resolve_dir, resolve_existing_note, resolve_note_for_write, validate_relative,
+    PathError,
+};
 
 static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -107,4 +110,116 @@ pub fn atomic_write(path: &Path, content: &[u8]) -> io::Result<()> {
         let _ = fs::remove_file(&tmp);
     }
     write_result
+}
+
+fn validate_folder_relative(rel: &str) -> Result<PathBuf, PathError> {
+    let relative = validate_relative(rel)?;
+    for component in relative.components() {
+        let Component::Normal(part) = component else {
+            return Err(PathError::InvalidPath);
+        };
+        let Some(name) = part.to_str() else {
+            return Err(PathError::InvalidPath);
+        };
+        if name.starts_with('.') || name.ends_with('.') {
+            return Err(PathError::InvalidPath);
+        }
+        if name
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*'))
+        {
+            return Err(PathError::InvalidPath);
+        }
+    }
+    Ok(relative)
+}
+
+/// Create a folder (and any missing parent folders) inside the vault.
+pub fn create_folder(root: &Path, rel: &str) -> Result<String, PathError> {
+    let relative = validate_folder_relative(rel)?;
+    let canonical_root = fs::canonicalize(root)?;
+    let components: Vec<_> = relative.components().collect();
+    let (last, parents) = components.split_last().ok_or(PathError::Empty)?;
+
+    let mut current = canonical_root.clone();
+    for dir in parents {
+        let Component::Normal(name) = dir else {
+            return Err(PathError::InvalidPath);
+        };
+        let next = current.join(name);
+        match fs::symlink_metadata(&next) {
+            Ok(_) => {
+                let canonical = ensure_inside(&canonical_root, &fs::canonicalize(&next)?)?;
+                if !canonical.is_dir() {
+                    return Err(PathError::NotDirectory);
+                }
+                current = canonical;
+            }
+            Err(err) if err.kind() == io::ErrorKind::NotFound => {
+                match fs::create_dir(&next) {
+                    Ok(()) => {}
+                    Err(create_err) if create_err.kind() == io::ErrorKind::AlreadyExists => {}
+                    Err(create_err) => return Err(create_err.into()),
+                }
+                let canonical = ensure_inside(&canonical_root, &fs::canonicalize(&next)?)?;
+                if !canonical.is_dir() {
+                    return Err(PathError::NotDirectory);
+                }
+                current = canonical;
+            }
+            Err(err) => return Err(err.into()),
+        }
+    }
+
+    let Component::Normal(name) = last else {
+        return Err(PathError::InvalidPath);
+    };
+    let target = current.join(name);
+    match fs::symlink_metadata(&target) {
+        Ok(_) => return Err(PathError::AlreadyExists),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+        Err(err) => return Err(err.into()),
+    }
+    match fs::create_dir(&target) {
+        Ok(()) => {}
+        Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {
+            return Err(PathError::AlreadyExists);
+        }
+        Err(err) => return Err(err.into()),
+    }
+    let canonical = ensure_inside(&canonical_root, &fs::canonicalize(&target)?)?;
+    if !canonical.is_dir() {
+        return Err(PathError::NotDirectory);
+    }
+    Ok(relative.to_string_lossy().replace('\\', "/"))
+}
+
+/// Move or rename a note atomically inside the vault.
+pub fn move_note(root: &Path, from: &str, to: &str) -> Result<String, PathError> {
+    let (from_rel, from_canonical) = resolve_existing_note(root, from)?;
+    let (to_rel, to_target) = resolve_note_for_write(root, to)?;
+    if from_rel == to_rel {
+        return Err(PathError::InvalidPath);
+    }
+    match fs::symlink_metadata(&to_target) {
+        Ok(_) => return Err(PathError::AlreadyExists),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+        Err(err) => return Err(err.into()),
+    }
+    fs::rename(&from_canonical, &to_target)?;
+    Ok(to_rel.to_string_lossy().replace('\\', "/"))
+}
+
+/// Copy a note's bytes atomically into a new target inside the vault.
+pub fn copy_note(root: &Path, from: &str, to: &str) -> Result<String, PathError> {
+    let (_, from_canonical) = resolve_existing_note(root, from)?;
+    let (to_rel, to_target) = resolve_note_for_write(root, to)?;
+    match fs::symlink_metadata(&to_target) {
+        Ok(_) => return Err(PathError::AlreadyExists),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+        Err(err) => return Err(err.into()),
+    }
+    let bytes = fs::read(&from_canonical)?;
+    atomic_write(&to_target, &bytes)?;
+    Ok(to_rel.to_string_lossy().replace('\\', "/"))
 }

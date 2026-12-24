@@ -85,6 +85,7 @@ impl From<PathError> for ApiError {
     fn from(err: PathError) -> Self {
         match err {
             PathError::NotFound => ApiError::NotFound,
+            PathError::AlreadyExists => ApiError::Conflict("target already exists".into()),
             PathError::Io(io_err) if io_err.kind() == std::io::ErrorKind::NotFound => {
                 ApiError::NotFound
             }

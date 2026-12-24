@@ -468,6 +468,23 @@ async fn note_crud_and_conflict_detection() {
     assert_eq!(created["title"], "New");
     assert!(app.vault_root().join("folder/new.md").exists());
 
+    // A note created without content gets an H1 matching its filename.
+    let (status, _, fresh) = send(
+        &app.router,
+        with_cookie(
+            json_request(
+                Method::POST,
+                "/api/vaults/main/notes",
+                Some(json!({ "path": "fresh.md" })),
+            ),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(fresh["content"], "# fresh\n");
+    assert_eq!(fresh["title"], "fresh");
+
     // Creating the same note again conflicts.
     let (status, _, _) = send(
         &app.router,
@@ -875,3 +892,315 @@ async fn vault_import_rejects_oversized_uploads() {
 
 #[allow(dead_code)]
 fn _ensure_path_type(_: &Path) {}
+
+#[tokio::test]
+async fn folders_move_rename_and_copy_notes() {
+    let app = fixture();
+    app.write_note("alpha.md", "# Alpha\n\nbody\n");
+    app.write_note("other.md", "# Other\n");
+    let cookie = login(&app.router).await;
+
+    // Create nested folders.
+    let (status, _, created) = send(
+        &app.router,
+        with_cookie(
+            json_request(
+                Method::POST,
+                "/api/vaults/main/folders",
+                Some(json!({ "path": "projects/2026" })),
+            ),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(created["path"], "projects/2026");
+    assert!(app.vault_root().join("projects/2026").is_dir());
+
+    // Existing folder conflicts.
+    let (status, _, _) = send(
+        &app.router,
+        with_cookie(
+            json_request(
+                Method::POST,
+                "/api/vaults/main/folders",
+                Some(json!({ "path": "projects/2026" })),
+            ),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+
+    // Invalid folder paths are rejected.
+    for bad in [
+        "../escape",
+        "/absolute",
+        ".hidden",
+        "a//b",
+        "bad\\name",
+        "a/../b",
+    ] {
+        let (status, _, _) = send(
+            &app.router,
+            with_cookie(
+                json_request(
+                    Method::POST,
+                    "/api/vaults/main/folders",
+                    Some(json!({ "path": bad })),
+                ),
+                &cookie,
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "bad folder path: {bad}");
+    }
+
+    // Move a note into a folder (rename + move).
+    let (status, _, moved) = send(
+        &app.router,
+        with_cookie(
+            json_request(
+                Method::POST,
+                "/api/vaults/main/notes/move",
+                Some(json!({
+                    "path": "alpha.md",
+                    "targetPath": "projects/2026/alpha.md",
+                })),
+            ),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(moved["path"], "projects/2026/alpha.md");
+    assert_eq!(moved["title"], "Alpha");
+    assert_eq!(moved["content"], "# Alpha\n\nbody\n");
+    assert!(!app.vault_root().join("alpha.md").exists());
+    assert!(app.vault_root().join("projects/2026/alpha.md").exists());
+
+    // Moving onto an existing note conflicts and keeps both files.
+    let (status, _, _) = send(
+        &app.router,
+        with_cookie(
+            json_request(
+                Method::POST,
+                "/api/vaults/main/notes/move",
+                Some(json!({
+                    "path": "other.md",
+                    "targetPath": "projects/2026/alpha.md",
+                })),
+            ),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert!(app.vault_root().join("other.md").exists());
+    assert_eq!(
+        fs::read_to_string(app.vault_root().join("projects/2026/alpha.md")).unwrap(),
+        "# Alpha\n\nbody\n"
+    );
+
+    // Rename inside the same folder.
+    let (status, _, renamed) = send(
+        &app.router,
+        with_cookie(
+            json_request(
+                Method::POST,
+                "/api/vaults/main/notes/move",
+                Some(json!({
+                    "path": "other.md",
+                    "targetPath": "renamed.md",
+                })),
+            ),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(renamed["path"], "renamed.md");
+    assert_eq!(renamed["content"], "# renamed\n");
+    assert!(app.vault_root().join("renamed.md").exists());
+    assert!(!app.vault_root().join("other.md").exists());
+
+    // Move back out to the vault root.
+    let (status, _, moved) = send(
+        &app.router,
+        with_cookie(
+            json_request(
+                Method::POST,
+                "/api/vaults/main/notes/move",
+                Some(json!({
+                    "path": "renamed.md",
+                    "targetPath": "renamed-root.md",
+                })),
+            ),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(moved["path"], "renamed-root.md");
+
+    // Invalid move/copy paths and missing sources.
+    for (path, target) in [
+        ("projects/2026/alpha.md", "../escape.md"),
+        ("projects/2026/alpha.md", "/tmp/escape.md"),
+        ("projects/2026/alpha.md", "projects/2026/alpha.txt"),
+        ("projects/2026/alpha.md", "projects/2026/alpha.md"),
+    ] {
+        let (status, _, _) = send(
+            &app.router,
+            with_cookie(
+                json_request(
+                    Method::POST,
+                    "/api/vaults/main/notes/move",
+                    Some(json!({ "path": path, "targetPath": target })),
+                ),
+                &cookie,
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "bad move target: {target}");
+    }
+    let (status, _, _) = send(
+        &app.router,
+        with_cookie(
+            json_request(
+                Method::POST,
+                "/api/vaults/main/notes/move",
+                Some(json!({
+                    "path": "missing.md",
+                    "targetPath": "dest.md",
+                })),
+            ),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // Copy a note next to the original.
+    let (status, _, copied) = send(
+        &app.router,
+        with_cookie(
+            json_request(
+                Method::POST,
+                "/api/vaults/main/notes/copy",
+                Some(json!({
+                    "path": "projects/2026/alpha.md",
+                    "targetPath": "projects/2026/alpha-copy.md",
+                })),
+            ),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(copied["path"], "projects/2026/alpha-copy.md");
+    assert_eq!(copied["content"], "# alpha-copy\n\nbody\n");
+    assert!(app.vault_root().join("projects/2026/alpha.md").exists());
+    assert!(app
+        .vault_root()
+        .join("projects/2026/alpha-copy.md")
+        .exists());
+
+    let (status, _, _) = send(
+        &app.router,
+        with_cookie(
+            json_request(
+                Method::POST,
+                "/api/vaults/main/notes/copy",
+                Some(json!({
+                    "path": "projects/2026/alpha.md",
+                    "targetPath": "projects/2026/alpha-copy.md",
+                })),
+            ),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+
+    // Moving an edited note can carry the latest content atomically.
+    let (status, _, moved_with_content) = send(
+        &app.router,
+        with_cookie(
+            json_request(
+                Method::POST,
+                "/api/vaults/main/notes/move",
+                Some(json!({
+                    "path": "projects/2026/alpha.md",
+                    "targetPath": "projects/2026/alpha-renamed.md",
+                    "content": "# alpha-renamed\n\nlatest body\n",
+                })),
+            ),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        moved_with_content["content"],
+        "# alpha-renamed\n\nlatest body\n"
+    );
+    assert!(!app.vault_root().join("projects/2026/alpha.md").exists());
+    assert_eq!(
+        fs::read_to_string(app.vault_root().join("projects/2026/alpha-renamed.md")).unwrap(),
+        "# alpha-renamed\n\nlatest body\n"
+    );
+
+    #[cfg(unix)]
+    {
+        let outside = tempfile::tempdir().unwrap();
+        let secret = outside.path().join("secret.md");
+        fs::write(&secret, "top secret").unwrap();
+        std::os::unix::fs::symlink(outside.path(), app.vault_root().join("escape-dir")).unwrap();
+        std::os::unix::fs::symlink(&secret, app.vault_root().join("escape.md")).unwrap();
+
+        // Symlinked files/folders pointing outside the vault are never followed.
+        for (kind, payload) in [
+            (
+                "move",
+                json!({ "path": "escape.md", "targetPath": "moved.md" }),
+            ),
+            (
+                "copy",
+                json!({ "path": "escape.md", "targetPath": "copied.md" }),
+            ),
+        ] {
+            let (status, _, _) = send(
+                &app.router,
+                with_cookie(
+                    json_request(
+                        Method::POST,
+                        &format!("/api/vaults/main/notes/{kind}"),
+                        Some(payload),
+                    ),
+                    &cookie,
+                ),
+            )
+            .await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "symlink {kind}");
+            assert_eq!(fs::read_to_string(&secret).unwrap(), "top secret");
+            assert!(!app.vault_root().join("moved.md").exists());
+            assert!(!app.vault_root().join("copied.md").exists());
+        }
+
+        let (status, _, _) = send(
+            &app.router,
+            with_cookie(
+                json_request(
+                    Method::POST,
+                    "/api/vaults/main/folders",
+                    Some(json!({ "path": "escape-dir/new-folder" })),
+                ),
+                &cookie,
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert!(!outside.path().join("new-folder").exists());
+    }
+}

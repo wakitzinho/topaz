@@ -21,6 +21,8 @@ pub enum PathError {
     NotDirectory,
     #[error("target is a directory")]
     IsDirectory,
+    #[error("target already exists")]
+    AlreadyExists,
     #[error("not found")]
     NotFound,
     #[error("path is not valid UTF-8")]
@@ -71,7 +73,7 @@ pub fn ensure_markdown(rel: &Path) -> Result<(), PathError> {
     Ok(())
 }
 
-fn ensure_inside(canonical_root: &Path, candidate: &Path) -> Result<PathBuf, PathError> {
+pub(super) fn ensure_inside(canonical_root: &Path, candidate: &Path) -> Result<PathBuf, PathError> {
     let canonical = fs::canonicalize(candidate)?;
     if !canonical.starts_with(canonical_root) {
         return Err(PathError::OutsideVault);

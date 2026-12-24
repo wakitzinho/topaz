@@ -2,6 +2,7 @@ import type { ImportFile } from './folderImport';
 import type {
   ConflictPayload,
   FilesResponse,
+  FolderResponse,
   Note,
   SessionResponse,
   Vault,
@@ -137,6 +138,33 @@ export function createNote(
   });
 }
 
+export function createFolder(vault: string, path: string): Promise<FolderResponse> {
+  return request<FolderResponse>(`/api/vaults/${encodeURIComponent(vault)}/folders`, {
+    method: 'POST',
+    body: { path },
+  });
+}
+
+export function moveNote(
+  vault: string,
+  payload: { path: string; targetPath: string; content?: string },
+): Promise<Note> {
+  return request<Note>(`/api/vaults/${encodeURIComponent(vault)}/notes/move`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export function copyNote(
+  vault: string,
+  payload: { path: string; targetPath: string },
+): Promise<Note> {
+  return request<Note>(`/api/vaults/${encodeURIComponent(vault)}/notes/copy`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
 export function conflictFromError(error: unknown): ConflictPayload | null {
   if (error instanceof ApiError && error.status === 409) {
     const payload = error.payload;
@@ -146,4 +174,13 @@ export function conflictFromError(error: unknown): ConflictPayload | null {
     return {};
   }
   return null;
+}
+
+export function fileOperationErrorMessage(error: unknown, fallback: string): string {
+  if (error instanceof ApiError) {
+    if (error.status === 409) return 'a file or folder with that name already exists';
+    return error.message || fallback;
+  }
+  if (error instanceof Error && error.message) return error.message;
+  return fallback;
 }
