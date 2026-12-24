@@ -493,7 +493,7 @@ function Workspace({ vault, notePath }: WorkspaceProps) {
           {!sidebarOpen ? (
             <button
               type="button"
-              className="topaz-topbar-icon ml-1 self-center"
+              className="topaz-topbar-icon mb-1 ml-1 self-center"
               aria-label="toggle file sidebar"
               aria-controls="topaz-sidebar"
               aria-pressed={false}
@@ -564,7 +564,7 @@ function Workspace({ vault, notePath }: WorkspaceProps) {
             </div>
             <button
               type="button"
-              className="topaz-topbar-icon topaz-tab-add ml-1 self-center"
+              className="topaz-topbar-icon topaz-tab-add mb-1 ml-1 self-center"
               aria-label="new note"
               title="new note (ctrl+n)"
               onClick={createNote}

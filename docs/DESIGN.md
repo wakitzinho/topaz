@@ -42,7 +42,7 @@ Metrics:
 | Element            | Value |
 | ------------------ | ----- |
 | Left sidebar       | 260px default, 200-400px resizable |
-| Topbar / tab height| 26px topbar, 24px tabs merging into the editor |
+| Topbar / tab height| 38px, with the active tab merging into the editor |
 | Note toolbar       | 44px |
 | Sidebar footer     | 38px |
 | Editor max width   | 760px content column (readable line length on by default) |
@@ -136,8 +136,8 @@ Headings use `letter-spacing: -0.01em`. UI text never goes below 11px.
 - **Buttons**: primary (gold fill, inverse text), ghost (transparent, hover
   surface), danger (red outline). 28px height in toolbars, 32px in dialogs.
 - **Inputs**: `--bg-app` fill, 1px border, gold focus ring (2px offset).
-- **Topbar and tab**: 26px grey topbar with a sliding active-tab pill merging
-  into the editor surface (8px top radius, 220ms ease). Inactive tab titles are
+- **Topbar and tab**: 38px grey topbar with a sliding active-tab pill merging
+  into the editor surface (10px top radius, 220ms ease). Inactive tab titles are
   muted, close is a subtle icon, and a `+` action sits beside the tab. Menus and
   toolbars stay icon-first.
 - **Tree rows**: 24px tall, 4px radius, no file/folder icons; folders use a
