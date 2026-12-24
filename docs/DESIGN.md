@@ -137,7 +137,8 @@ Headings use `letter-spacing: -0.01em`. UI text never goes below 11px.
   surface), danger (red outline). 28px height in toolbars, 32px in dialogs.
 - **Inputs**: `--bg-app` fill, 1px border, gold focus ring (2px offset).
 - **Topbar and tab**: 38px grey topbar with a sliding active-tab pill merging
-  into the editor surface (10px top radius, 220ms ease). Inactive tab titles are
+  into the editor surface (10px top radius, outward-curved bottom joins,
+  220ms ease). Inactive tab titles are
   muted, close is a subtle icon, and a `+` action sits beside the tab. Menus and
   toolbars stay icon-first.
 - **Tree rows**: 24px tall, 4px radius, no file/folder icons; folders use a

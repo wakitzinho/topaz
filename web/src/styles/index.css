@@ -398,6 +398,39 @@
   transition: none;
 }
 
+/* Outward-curved bottom joins that merge the active tab into the editor. */
+.topaz-tab-indicator::before,
+.topaz-tab-indicator::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  width: 15px;
+  height: 10px;
+  pointer-events: none;
+}
+
+.topaz-tab-indicator::before {
+  left: -14px;
+  background: radial-gradient(
+    ellipse 14px 10px at 0 0,
+    transparent calc(100% - 1px),
+    var(--border-hairline) calc(100% - 1px),
+    var(--border-hairline) 100%,
+    var(--bg-editor) 100%
+  );
+}
+
+.topaz-tab-indicator::after {
+  right: -14px;
+  background: radial-gradient(
+    ellipse 14px 10px at 100% 0,
+    transparent calc(100% - 1px),
+    var(--border-hairline) calc(100% - 1px),
+    var(--border-hairline) 100%,
+    var(--bg-editor) 100%
+  );
+}
+
 .topaz-tab-indicator[data-ready="true"] {
   transition:
     transform 220ms var(--ease-topaz),
