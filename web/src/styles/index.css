@@ -1168,8 +1168,8 @@
 }
 
 .topaz-editor .cm-tag {
-  color: var(--accent);
-  background: var(--accent-soft);
+  color: var(--tag-color, var(--accent));
+  background: var(--tag-bg, var(--accent-soft));
   border-radius: 999px;
   padding: 1px 6px;
   font-size: 0.9em;

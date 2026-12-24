@@ -2,12 +2,14 @@ import { describe, expect, it } from 'vitest';
 import {
   buildVisibleGraph,
   colorForNode,
+  colorForTag,
   DEFAULT_GRAPH_SETTINGS,
   labelOpacity,
   matchesColorGroup,
   matchesSearch,
   nodeBaseRadius,
   normalizeGraphSettings,
+  tagMatchesGroup,
 } from './graph';
 import type { GraphData, GraphSettings } from './graph';
 
@@ -142,7 +144,35 @@ describe('color groups', () => {
     expect(matchesColorGroup(alpha, 'path:alpha')).toBe(true);
     expect(matchesColorGroup(alpha, 'file:alp')).toBe(true);
     expect(matchesColorGroup(alpha, 'alpha')).toBe(true);
+    // A plain tag name also matches notes carrying that tag.
+    expect(matchesColorGroup(alpha, 'work')).toBe(true);
+    expect(matchesColorGroup(alpha, '#WORK')).toBe(true);
+    expect(matchesColorGroup(tag, 'work')).toBe(true);
     expect(matchesColorGroup(alpha, '   ')).toBe(false);
+  });
+
+  it('matches tag pills with plain names and prefixed queries', () => {
+    expect(tagMatchesGroup('work', 'work')).toBe(true);
+    expect(tagMatchesGroup('work', '#work')).toBe(true);
+    expect(tagMatchesGroup('work', 'tag:work')).toBe(true);
+    expect(tagMatchesGroup('work', 'tag:#work')).toBe(true);
+    expect(tagMatchesGroup('work', 'WORK')).toBe(true);
+    expect(tagMatchesGroup('work', 'play')).toBe(false);
+    expect(tagMatchesGroup('work', 'path:work')).toBe(false);
+    expect(tagMatchesGroup('work', 'file:work')).toBe(false);
+    expect(tagMatchesGroup('work', '   ')).toBe(false);
+
+    expect(
+      colorForTag('work', [
+        { query: 'play', color: '#111111' },
+        { query: 'work', color: '#222222' },
+        { query: 'tag:#work', color: '#333333' },
+      ]),
+    ).toBe('#222222');
+    expect(colorForTag('work', [{ query: 'tag:#work', color: '#333333' }])).toBe(
+      '#333333',
+    );
+    expect(colorForTag('work', [])).toBeNull();
   });
 
   it('uses the first matching group color', () => {

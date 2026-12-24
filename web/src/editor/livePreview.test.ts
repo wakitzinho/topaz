@@ -221,6 +221,20 @@ describe('live preview decorations', () => {
     expect(FULL_DOC.slice(highlight!.from, highlight!.to)).toBe('marked');
   });
 
+  it('colors tags with the matching group color', () => {
+    const colored = summarize(FULL_DOC, FULL_DOC.length, {
+      resolveTagColor: (tag: string) =>
+        tag === 'project/topaz' ? '#57ab6d' : undefined,
+    });
+    const tag = colored.find((e) => e.kind === 'cm-tag');
+    expect(tag).toBeTruthy();
+    expect(tag!.attributes?.style).toContain('--tag-color: #57ab6d');
+
+    const plain = summarize(FULL_DOC);
+    const plainTag = plain.find((e) => e.kind === 'cm-tag');
+    expect(plainTag!.attributes?.style).toBeUndefined();
+  });
+
   it('renders markdown images through the resolver', () => {
     const images = widgetsOfKind(FULL_DOC, 'ImageWidget', FULL_DOC.length, {
       resolveImageSrc: (target: string) => resolveAttachmentSrc('vault', 'note.md', target),

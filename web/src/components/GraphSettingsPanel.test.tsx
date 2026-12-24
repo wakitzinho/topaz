@@ -107,7 +107,7 @@ describe('GraphSettingsPanel', () => {
       ],
     });
 
-    const queryInputs = screen.getAllByPlaceholderText('tag:#tag or path:folder');
+    const queryInputs = screen.getAllByPlaceholderText('tag or path:folder');
     expect(queryInputs).toHaveLength(2);
     expect(queryInputs[0]).toHaveValue('tag:#work');
 

@@ -264,7 +264,7 @@ export function GraphSettingsPanel({
                   type="text"
                   className="topaz-input topaz-graph-group-input"
                   aria-label={`Group ${index + 1} query`}
-                  placeholder="tag:#tag or path:folder"
+                  placeholder="tag or path:folder"
                   value={group.query}
                   onChange={(event) =>
                     updateGroup(index, { query: event.target.value })
