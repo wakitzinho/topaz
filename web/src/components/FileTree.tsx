@@ -12,11 +12,13 @@ import {
   ChevronRight,
   Copy,
   FolderInput,
+  Image as ImageIcon,
   PenLine,
   Plus,
   Trash2,
 } from 'lucide-react';
 import { fileOperationErrorMessage, listFiles } from '../lib/api';
+import { isImagePath } from '../lib/attachments';
 import { useBookmarkStore } from '../lib/bookmarks';
 import { useCopyNote, useDeleteNote, useMoveNote } from '../lib/hooks';
 import {
@@ -448,6 +450,7 @@ function FileContextMenu({
     items[nextIndex]?.focus();
   }
 
+  const attachment = isImagePath(menu.path);
   const left = Math.max(8, Math.min(menu.x, window.innerWidth - 232));
   const top = Math.max(8, Math.min(menu.y, window.innerHeight - 250));
 
@@ -465,19 +468,23 @@ function FileContextMenu({
         <Plus size={15} aria-hidden="true" />
         open file in new tab
       </button>
-      <button type="button" role="menuitem" className="topaz-menu-item" onClick={onRename}>
-        <PenLine size={15} aria-hidden="true" />
-        rename
-      </button>
-      <button type="button" role="menuitem" className="topaz-menu-item" onClick={onCopy}>
-        <Copy size={15} aria-hidden="true" />
-        make a copy
-      </button>
-      <button type="button" role="menuitem" className="topaz-menu-item" onClick={onMove}>
-        <FolderInput size={15} aria-hidden="true" />
-        move file to
-      </button>
-      <div className="topaz-menu-separator" role="separator" />
+      {!attachment ? (
+        <>
+          <button type="button" role="menuitem" className="topaz-menu-item" onClick={onRename}>
+            <PenLine size={15} aria-hidden="true" />
+            rename
+          </button>
+          <button type="button" role="menuitem" className="topaz-menu-item" onClick={onCopy}>
+            <Copy size={15} aria-hidden="true" />
+            make a copy
+          </button>
+          <button type="button" role="menuitem" className="topaz-menu-item" onClick={onMove}>
+            <FolderInput size={15} aria-hidden="true" />
+            move file to
+          </button>
+          <div className="topaz-menu-separator" role="separator" />
+        </>
+      ) : null}
       <button type="button" role="menuitem" className="topaz-menu-item" onClick={onToggleBookmark}>
         <Bookmark
           size={15}
@@ -486,16 +493,20 @@ function FileContextMenu({
         />
         {bookmarked ? 'remove bookmark' : 'bookmark'}
       </button>
-      <div className="topaz-menu-separator" role="separator" />
-      <button
-        type="button"
-        role="menuitem"
-        className="topaz-menu-item topaz-menu-item-danger"
-        onClick={onDelete}
-      >
-        <Trash2 size={15} aria-hidden="true" />
-        delete note
-      </button>
+      {!attachment ? (
+        <>
+          <div className="topaz-menu-separator" role="separator" />
+          <button
+            type="button"
+            role="menuitem"
+            className="topaz-menu-item topaz-menu-item-danger"
+            onClick={onDelete}
+          >
+            <Trash2 size={15} aria-hidden="true" />
+            delete note
+          </button>
+        </>
+      ) : null}
     </div>,
     document.body,
   );
@@ -685,6 +696,7 @@ function NoteRow({
   handlers,
 }: NoteRowProps) {
   const active = activePath === entry.path;
+  const attachment = entry.kind === 'attachment';
 
   return (
     <li role="none">
@@ -693,7 +705,8 @@ function NoteRow({
         tabIndex={0}
         aria-level={depth + 1}
         aria-selected={active}
-        draggable
+        draggable={!attachment}
+        data-kind={entry.kind}
         data-drop-folder={parentDir(entry.path)}
         data-dragging={draggingPath === entry.path ? 'true' : undefined}
         onClick={() => handlers.onOpenNote(entry.path)}
@@ -704,11 +717,16 @@ function NoteRow({
           }
         }}
         onContextMenu={(event) => handlers.onContextMenu(entry.path, event)}
-        onDragStart={(event) => handlers.onDragStart(entry.path, event)}
-        onDragEnd={handlers.onDragEnd}
+        onDragStart={
+          attachment ? undefined : (event) => handlers.onDragStart(entry.path, event)
+        }
+        onDragEnd={attachment ? undefined : handlers.onDragEnd}
         className="topaz-tree-row"
         style={{ paddingLeft: `${28 + depth * 16}px` }}
       >
+        {attachment ? (
+          <ImageIcon size={13} aria-hidden="true" className="flex-none text-muted" />
+        ) : null}
         <span className="min-w-0 flex-1 truncate text-left">{displayEntryName(entry)}</span>
         {bookmarked ? (
           <span role="img" aria-label="bookmarked" className="topaz-tree-bookmark">

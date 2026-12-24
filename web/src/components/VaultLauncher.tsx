@@ -77,7 +77,7 @@ export function VaultLauncher({
           <div className="min-w-0">
             <h2 className="text-[14px] font-medium text-primary">Create new vault</h2>
             <p className="mt-0.5 text-[12px] leading-relaxed text-secondary">
-              Create a new Topaz vault under a folder.
+              Start empty or import an existing vault folder or .zip.
             </p>
           </div>
           <button

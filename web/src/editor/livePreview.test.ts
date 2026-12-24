@@ -232,6 +232,39 @@ describe('live preview decorations', () => {
     });
   });
 
+  it('renders raw HTML anchors, including markdown links in the href', () => {
+    const doc =
+      'Look <a href="[Revolut Chinese AI model cuts coding costs by 90% | Cybernews](https://cybernews.com/ai-news/revolut-chinese-models/)">and how they cut AI costs by over 10x</a> and <a href="https://example.com">site</a>\n\nTrailing paragraph.';
+    const summaries = summarize(doc, doc.length);
+    const links = summaries.filter((entry) => entry.kind === 'cm-link');
+    expect(links).toHaveLength(2);
+    expect(links[0].attributes?.['data-href']).toBe(
+      'https://cybernews.com/ai-news/revolut-chinese-models/',
+    );
+    expect(doc.slice(links[0].from, links[0].to)).toBe(
+      'and how they cut AI costs by over 10x',
+    );
+    expect(links[1].attributes?.['data-href']).toBe('https://example.com');
+    expect(doc.slice(links[1].from, links[1].to)).toBe('site');
+
+    const hidden = hiddenRanges(doc);
+    expect(hidden).toContain(
+      '<a href="[Revolut Chinese AI model cuts coding costs by 90% | Cybernews](https://cybernews.com/ai-news/revolut-chinese-models/)">',
+    );
+    expect(hidden).toContain('</a>');
+
+    // With the cursor on the anchor line the raw tags stay visible.
+    expect(hiddenRanges(doc, 10)).not.toContain('</a>');
+  });
+
+  it('does not link unsafe raw HTML anchor schemes', () => {
+    const doc = '<a href="javascript:alert(1)">click</a>\n\nTrailing paragraph.';
+    expect(summarize(doc, doc.length).some((entry) => entry.kind === 'cm-link')).toBe(
+      false,
+    );
+    expect(hiddenRanges(doc)).toEqual([]);
+  });
+
   it('renders frontmatter as a properties widget, revealing it on click-in', () => {
     const doc = '---\ntitle: Hello\ntags: [a, b]\n---\n\nBody text.';
     const widgets = widgetsOfKind(doc, 'FrontmatterWidget');

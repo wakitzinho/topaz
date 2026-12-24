@@ -1,3 +1,4 @@
+pub mod attachments;
 pub mod notes;
 pub mod vaults;
 
@@ -27,6 +28,14 @@ pub fn build_router(state: AppState) -> Router {
             post(vaults::import_vault_handler).layer(DefaultBodyLimit::max(import_limit)),
         )
         .route("/vaults/{vault}/files", get(vaults::list_files))
+        .route(
+            "/vaults/{vault}/attachments",
+            post(attachments::upload_attachment).layer(DefaultBodyLimit::max(import_limit)),
+        )
+        .route(
+            "/vaults/{vault}/attachments/{*path}",
+            get(attachments::get_attachment),
+        )
         .route(
             "/vaults/{vault}/folders",
             post(vaults::create_folder_handler),

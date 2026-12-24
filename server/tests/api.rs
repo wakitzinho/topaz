@@ -112,6 +112,17 @@ async fn send(app: &Router, request: Request<Body>) -> (StatusCode, axum::http::
     (status, headers, body)
 }
 
+async fn send_raw(
+    app: &Router,
+    request: Request<Body>,
+) -> (StatusCode, axum::http::HeaderMap, Vec<u8>) {
+    let response = app.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let headers = response.headers().clone();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    (status, headers, bytes.to_vec())
+}
+
 async fn login(app: &Router) -> String {
     let (status, headers, _) = send(
         app,
@@ -310,8 +321,9 @@ async fn file_tree_lists_notes_and_folders() {
     app.write_note("alpha.md", "alpha");
     app.write_note("sub/child.md", "child");
     app.write_note(".hidden/secret.md", "hidden");
-    fs::write(app.vault_root().join("image.png"), b"not shown").unwrap();
+    fs::write(app.vault_root().join("image.png"), b"image bytes").unwrap();
     fs::write(app.vault_root().join("notes.txt"), "ignored").unwrap();
+    fs::write(app.vault_root().join("unsafe.svg"), b"<svg></svg>").unwrap();
 
     let cookie = login(&app.router).await;
     let (status, _, body) = send(
@@ -331,10 +343,12 @@ async fn file_tree_lists_notes_and_folders() {
         .iter()
         .map(|e| e["name"].as_str().unwrap())
         .collect();
-    assert_eq!(names, vec!["sub", "alpha.md", "welcome.md"]);
+    assert_eq!(names, vec!["sub", "alpha.md", "image.png", "welcome.md"]);
     assert_eq!(entries[0]["kind"], "folder");
     assert_eq!(entries[1]["kind"], "note");
     assert_eq!(entries[1]["path"], "alpha.md");
+    assert_eq!(entries[2]["kind"], "attachment");
+    assert_eq!(entries[2]["path"], "image.png");
 
     let (status, _, body) = send(
         &app.router,
@@ -888,6 +902,235 @@ async fn vault_import_rejects_oversized_uploads() {
     assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
     assert!(body["error"].is_string());
     assert!(app.state.find_vault("huge").is_none());
+}
+
+#[tokio::test]
+async fn attachments_are_served_with_strict_types_and_guards() {
+    let app = fixture();
+    let png = vec![0x89u8, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
+    fs::create_dir_all(app.vault_root().join("pictures")).unwrap();
+    fs::write(app.vault_root().join("pictures/chart.png"), &png).unwrap();
+    fs::write(app.vault_root().join("photo.jpg"), b"jpeg-bytes").unwrap();
+    fs::write(app.vault_root().join("anim.gif"), b"gif-bytes").unwrap();
+    fs::write(app.vault_root().join("pic.webp"), b"webp-bytes").unwrap();
+    fs::write(app.vault_root().join("pic.avif"), b"avif-bytes").unwrap();
+    fs::write(app.vault_root().join("evil.svg"), b"<svg></svg>").unwrap();
+    app.write_note("note.md", "# Note\n");
+
+    let cookie = login(&app.router).await;
+    for (uri, content_type, expected) in [
+        (
+            "/api/vaults/main/attachments/pictures/chart.png",
+            "image/png",
+            png.as_slice(),
+        ),
+        (
+            "/api/vaults/main/attachments/photo.jpg",
+            "image/jpeg",
+            b"jpeg-bytes".as_slice(),
+        ),
+        (
+            "/api/vaults/main/attachments/anim.gif",
+            "image/gif",
+            b"gif-bytes".as_slice(),
+        ),
+        (
+            "/api/vaults/main/attachments/pic.webp",
+            "image/webp",
+            b"webp-bytes".as_slice(),
+        ),
+        (
+            "/api/vaults/main/attachments/pic.avif",
+            "image/avif",
+            b"avif-bytes".as_slice(),
+        ),
+    ] {
+        let (status, headers, body) = send_raw(
+            &app.router,
+            with_cookie(
+                Request::builder().uri(uri).body(Body::empty()).unwrap(),
+                &cookie,
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "GET {uri}");
+        assert_eq!(
+            headers.get(header::CONTENT_TYPE).unwrap().to_str().unwrap(),
+            content_type
+        );
+        assert_eq!(
+            headers
+                .get("x-content-type-options")
+                .unwrap()
+                .to_str()
+                .unwrap(),
+            "nosniff"
+        );
+        assert_eq!(body, expected);
+    }
+
+    // A relative link from a nested note can resolve a vault-root attachment.
+    let (status, headers, body) = send_raw(
+        &app.router,
+        with_cookie(
+            Request::builder()
+                .uri("/api/vaults/main/attachments/notes/pictures/chart.png")
+                .body(Body::empty())
+                .unwrap(),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        headers.get(header::CONTENT_TYPE).unwrap().to_str().unwrap(),
+        "image/png"
+    );
+    assert_eq!(body, png);
+
+    // SVG, non-image files, and missing files are rejected.
+    for (uri, expected_status) in [
+        (
+            "/api/vaults/main/attachments/evil.svg",
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            "/api/vaults/main/attachments/note.md",
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            "/api/vaults/main/attachments/pictures/missing.png",
+            StatusCode::NOT_FOUND,
+        ),
+    ] {
+        let (status, _, _) = send_raw(
+            &app.router,
+            with_cookie(
+                Request::builder().uri(uri).body(Body::empty()).unwrap(),
+                &cookie,
+            ),
+        )
+        .await;
+        assert_eq!(status, expected_status, "GET {uri}");
+    }
+
+    // Attachments require authentication.
+    let (status, _, _) = send_raw(
+        &app.router,
+        Request::builder()
+            .uri("/api/vaults/main/attachments/pictures/chart.png")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    #[cfg(unix)]
+    {
+        let outside = tempfile::tempdir().unwrap();
+        let secret = outside.path().join("secret.png");
+        fs::write(&secret, b"top secret").unwrap();
+        std::os::unix::fs::symlink(&secret, app.vault_root().join("escape.png")).unwrap();
+        let (status, _, body) = send_raw(
+            &app.router,
+            with_cookie(
+                Request::builder()
+                    .uri("/api/vaults/main/attachments/escape.png")
+                    .body(Body::empty())
+                    .unwrap(),
+                &cookie,
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_ne!(body, b"top secret");
+    }
+}
+
+#[tokio::test]
+async fn attachments_can_be_uploaded() {
+    let app = fixture();
+    let cookie = login(&app.router).await;
+    let boundary = "----topaz-attachment-boundary";
+    let png = [0x89u8, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
+
+    let parts: Vec<(&str, Option<&str>, &[u8])> = vec![
+        ("path", None, b"assets/upload.png"),
+        ("file", Some("upload.png"), &png),
+    ];
+    let (status, _, created) = send(
+        &app.router,
+        multipart_request("/api/vaults/main/attachments", boundary, &parts, &cookie),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(created["path"], "assets/upload.png");
+    assert_eq!(
+        fs::read(app.vault_root().join("assets/upload.png")).unwrap(),
+        png
+    );
+
+    let (status, headers, body) = send_raw(
+        &app.router,
+        with_cookie(
+            Request::builder()
+                .uri("/api/vaults/main/attachments/assets/upload.png")
+                .body(Body::empty())
+                .unwrap(),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        headers.get(header::CONTENT_TYPE).unwrap().to_str().unwrap(),
+        "image/png"
+    );
+    assert_eq!(body, png);
+
+    // Without an explicit path the file lands under attachments/.
+    let parts: Vec<(&str, Option<&str>, &[u8])> = vec![("file", Some("auto.png"), &png)];
+    let (status, _, created) = send(
+        &app.router,
+        multipart_request("/api/vaults/main/attachments", boundary, &parts, &cookie),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(created["path"], "attachments/auto.png");
+    assert!(app.vault_root().join("attachments/auto.png").is_file());
+
+    // Existing targets conflict, and svg/traversal paths are rejected.
+    for (parts, expected_status) in [
+        (
+            vec![
+                ("path", None, b"assets/upload.png".as_slice()),
+                ("file", Some("upload.png"), png.as_slice()),
+            ],
+            StatusCode::CONFLICT,
+        ),
+        (
+            vec![
+                ("path", None, b"evil.svg".as_slice()),
+                ("file", Some("evil.svg"), b"<svg></svg>".as_slice()),
+            ],
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            vec![
+                ("path", None, b"../escape.png".as_slice()),
+                ("file", Some("escape.png"), png.as_slice()),
+            ],
+            StatusCode::BAD_REQUEST,
+        ),
+    ] {
+        let (status, _, _) = send(
+            &app.router,
+            multipart_request("/api/vaults/main/attachments", boundary, &parts, &cookie),
+        )
+        .await;
+        assert_eq!(status, expected_status);
+    }
+    assert!(!app.state.config.vaults_dir.join("escape.png").exists());
 }
 
 #[allow(dead_code)]

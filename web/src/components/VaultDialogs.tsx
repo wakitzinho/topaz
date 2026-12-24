@@ -2,11 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent, DragEvent, FormEvent } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { QueryClient } from '@tanstack/react-query';
-import { FolderOpen, X } from 'lucide-react';
+import { FolderOpen, Upload, X } from 'lucide-react';
 import { ApiError, createVault, importVault } from '../lib/api';
 import {
-  collectDroppedFolder,
+  collectDroppedVault,
   folderFromFileList,
+  isZipFile,
+  vaultFromFiles,
+  vaultFromZipFile,
 } from '../lib/folderImport';
 import type { CollectedFolder } from '../lib/folderImport';
 import { formatBytes } from '../lib/format';
@@ -41,19 +44,302 @@ function vaultErrorMessage(error: unknown): string {
   return "couldn't create the vault";
 }
 
+function useVaultImportSource(onAccepted?: (folder: CollectedFolder) => void) {
+  const [selection, setSelection] = useState<CollectedFolder | null>(null);
+  const [scanning, setScanning] = useState(false);
+  const [localError, setLocalError] = useState<string | null>(null);
+  const scanIdRef = useRef(0);
+
+  async function accept(task: Promise<CollectedFolder | null>) {
+    const scanId = scanIdRef.current + 1;
+    scanIdRef.current = scanId;
+    setLocalError(null);
+    setSelection(null);
+    setScanning(true);
+    try {
+      const folder = await task;
+      if (scanIdRef.current !== scanId) return;
+      if (!folder) {
+        setLocalError('that folder has no files');
+        return;
+      }
+      setSelection(folder);
+      onAccepted?.(folder);
+    } catch (scanError) {
+      if (scanIdRef.current !== scanId) return;
+      setLocalError(
+        scanError instanceof Error ? scanError.message : 'could not read that folder',
+      );
+    } finally {
+      if (scanIdRef.current === scanId) setScanning(false);
+    }
+  }
+
+  function clear() {
+    scanIdRef.current += 1;
+    setSelection(null);
+    setScanning(false);
+    setLocalError(null);
+  }
+
+  return { selection, scanning, localError, setLocalError, accept, clear };
+}
+
+interface VaultDropzoneProps {
+  selection: CollectedFolder | null;
+  scanning: boolean;
+  disabled: boolean;
+  error: string | null;
+  compact?: boolean;
+  onFolderFiles: (files: File[]) => void;
+  onZipFile: (file: File) => void;
+  onDropEntries: (entries: FileSystemEntry[]) => void;
+  onDropFiles: (files: File[]) => void;
+  onClear: () => void;
+}
+
+function VaultDropzone({
+  selection,
+  scanning,
+  disabled,
+  error,
+  compact = false,
+  onFolderFiles,
+  onZipFile,
+  onDropEntries,
+  onDropFiles,
+  onClear,
+}: VaultDropzoneProps) {
+  const [dragActive, setDragActive] = useState(false);
+  const folderInputRef = useRef<HTMLInputElement>(null);
+  const zipInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const input = folderInputRef.current;
+    if (!input) return;
+    input.webkitdirectory = true;
+    input.multiple = true;
+  }, []);
+
+  const busy = disabled || scanning;
+  const zoneHeight = compact ? 'min-h-[112px]' : 'min-h-[170px]';
+
+  function handleFolderChange(event: ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(event.target.files ?? []);
+    event.target.value = '';
+    if (files.length > 0) onFolderFiles(files);
+  }
+
+  function handleZipChange(event: ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(event.target.files ?? []);
+    event.target.value = '';
+    if (files.length > 0) onZipFile(files[0]);
+  }
+
+  function handleDrop(event: DragEvent<HTMLDivElement>) {
+    event.preventDefault();
+    setDragActive(false);
+    if (busy) return;
+
+    const items = Array.from(event.dataTransfer.items ?? []);
+    const entries: FileSystemEntry[] = [];
+    let hasUnreadableItem = false;
+    for (const item of items) {
+      if (item.kind !== 'file') continue;
+      const entry = item.webkitGetAsEntry?.();
+      if (!entry) {
+        hasUnreadableItem = true;
+        break;
+      }
+      entries.push(entry);
+    }
+    if (!hasUnreadableItem && entries.length > 0) {
+      onDropEntries(entries);
+      return;
+    }
+
+    const files = Array.from(event.dataTransfer.files ?? []);
+    if (files.length > 0) {
+      onDropFiles(files);
+      return;
+    }
+    if (hasUnreadableItem) {
+      onDropEntries([]);
+    }
+  }
+
+  if (selection) {
+    return (
+      <>
+        <input
+          ref={folderInputRef}
+          type="file"
+          className="hidden"
+          aria-label="choose vault folder"
+          onChange={handleFolderChange}
+          tabIndex={-1}
+        />
+        <input
+          ref={zipInputRef}
+          type="file"
+          className="hidden"
+          accept=".zip,application/zip,application/x-zip-compressed"
+          aria-label="choose vault archive"
+          onChange={handleZipChange}
+          tabIndex={-1}
+        />
+        <div className="flex items-center gap-3 rounded-[8px] border border-hairline bg-elevated px-3 py-2.5">
+          <FolderOpen size={20} aria-hidden="true" className="flex-none text-accent" />
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-[13px] font-medium text-primary">
+              {selection.name}
+            </p>
+            <p className="text-[11px] text-secondary">
+              {selection.files.length}{' '}
+              {selection.files.length === 1 ? 'file' : 'files'} ·{' '}
+              {formatBytes(selection.totalBytes)}
+            </p>
+          </div>
+          <button
+            type="button"
+            className="topaz-btn topaz-btn-ghost h-7"
+            onClick={() => folderInputRef.current?.click()}
+            disabled={busy}
+          >
+            change
+          </button>
+          <button
+            type="button"
+            className="topaz-btn topaz-btn-ghost h-7"
+            onClick={onClear}
+            disabled={busy}
+            aria-label="remove selected vault"
+          >
+            remove
+          </button>
+        </div>
+        {error ? (
+          <p role="alert" className="mt-2 text-[12px] text-danger">
+            {error}
+          </p>
+        ) : null}
+      </>
+    );
+  }
+
+  return (
+    <>
+      <input
+        ref={folderInputRef}
+        type="file"
+        className="hidden"
+        aria-label="choose vault folder"
+        onChange={handleFolderChange}
+        tabIndex={-1}
+      />
+      <input
+        ref={zipInputRef}
+        type="file"
+        className="hidden"
+        accept=".zip,application/zip,application/x-zip-compressed"
+        aria-label="choose vault archive"
+        onChange={handleZipChange}
+        tabIndex={-1}
+      />
+
+      {scanning ? (
+        <div
+          role="status"
+          className={`flex ${zoneHeight} flex-col items-center justify-center rounded-[8px] border border-dashed border-line px-4 text-center`}
+        >
+          <p className="text-[13px] text-secondary">reading vault…</p>
+        </div>
+      ) : (
+        <div
+          className={`flex ${zoneHeight} w-full flex-col items-center justify-center gap-2 rounded-[8px] border border-dashed px-4 py-5 text-center transition-colors duration-150 ${
+            dragActive
+              ? 'border-accent bg-selected'
+              : 'border-line-strong hover:border-accent'
+          }`}
+          onDragEnter={(event) => {
+            event.preventDefault();
+            if (!busy) setDragActive(true);
+          }}
+          onDragOver={(event) => {
+            event.preventDefault();
+            if (busy) return;
+            event.dataTransfer.dropEffect = 'copy';
+            setDragActive(true);
+          }}
+          onDragLeave={(event) => {
+            if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+            setDragActive(false);
+          }}
+          onDrop={handleDrop}
+        >
+          <Upload size={26} aria-hidden="true" className="text-accent" />
+          <p className="text-[13px] font-medium text-primary">
+            drop a vault folder or .zip here
+          </p>
+          <p className="text-[12px] text-secondary">
+            works with existing Obsidian vaults and exports
+          </p>
+          <div className="mt-1 flex flex-wrap items-center justify-center gap-2">
+            <button
+              type="button"
+              className="topaz-btn topaz-btn-ghost h-7"
+              onClick={() => folderInputRef.current?.click()}
+              disabled={busy}
+              data-autofocus={compact ? '' : undefined}
+            >
+              choose folder
+            </button>
+            <button
+              type="button"
+              className="topaz-btn topaz-btn-ghost h-7"
+              onClick={() => zipInputRef.current?.click()}
+              disabled={busy}
+            >
+              choose .zip
+            </button>
+          </div>
+        </div>
+      )}
+
+      {error ? (
+        <p role="alert" className="mt-2 text-[12px] text-danger">
+          {error}
+        </p>
+      ) : (
+        <p className="mt-2 text-[11px] text-muted">
+          Everything in the folder or archive is copied into a new vault.
+        </p>
+      )}
+    </>
+  );
+}
+
 export function CreateVaultDialog({ onClose, onCreated }: VaultDialogProps) {
   const [name, setName] = useState('');
   const [touched, setTouched] = useState(false);
   const queryClient = useQueryClient();
+  const source = useVaultImportSource((folder) => {
+    setName(sanitizeVaultName(folder.name));
+    setTouched(false);
+  });
 
   const mutation = useMutation({
-    mutationFn: (value: string) => createVault(value),
+    mutationFn: (input: { name: string; selection: CollectedFolder | null }) =>
+      input.selection
+        ? importVault(input.name, input.selection.files)
+        : createVault(input.name),
     onSuccess: (vault) => {
       rememberVault(queryClient, vault);
       onCreated(vault.name);
     },
   });
 
+  const busy = source.scanning || mutation.isPending;
   const validation = validateVaultName(name);
   const error = mutation.isError
     ? vaultErrorMessage(mutation.error)
@@ -61,22 +347,26 @@ export function CreateVaultDialog({ onClose, onCreated }: VaultDialogProps) {
       ? validation
       : null;
 
+  function resetServerError() {
+    if (mutation.isError) mutation.reset();
+  }
+
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setTouched(true);
-    if (validation || mutation.isPending) return;
-    mutation.mutate(name);
+    if (validation || busy) return;
+    mutation.mutate({ name, selection: source.selection });
   }
 
   return (
-    <Modal onClose={mutation.isPending ? undefined : onClose} labelledBy="create-vault-title">
+    <Modal onClose={busy ? undefined : onClose} labelledBy="create-vault-title">
       <div className="topaz-dialog-panel">
         <button
           type="button"
           className="topaz-icon-btn absolute right-3 top-3"
           aria-label="close create vault dialog"
           onClick={onClose}
-          disabled={mutation.isPending}
+          disabled={busy}
         >
           <X size={16} aria-hidden="true" />
         </button>
@@ -90,7 +380,7 @@ export function CreateVaultDialog({ onClose, onCreated }: VaultDialogProps) {
               Create new vault
             </h2>
             <p className="text-[12px] text-secondary">
-              Create a new Topaz vault under a folder.
+              Start empty, or import an existing vault.
             </p>
           </div>
         </div>
@@ -110,9 +400,9 @@ export function CreateVaultDialog({ onClose, onCreated }: VaultDialogProps) {
             onChange={(event) => {
               setName(event.target.value);
               setTouched(true);
-              if (mutation.isError) mutation.reset();
+              resetServerError();
             }}
-            disabled={mutation.isPending}
+            disabled={busy}
             data-autofocus
             aria-invalid={Boolean(error)}
             aria-describedby={error ? 'create-vault-error' : 'create-vault-hint'}
@@ -123,25 +413,78 @@ export function CreateVaultDialog({ onClose, onCreated }: VaultDialogProps) {
             </p>
           ) : (
             <p id="create-vault-hint" className="mt-2 text-[12px] text-muted">
-              A folder with this name will be created in the vaults directory.
+              {source.selection
+                ? "The folder's files will be copied into a new vault."
+                : 'A folder with this name will be created in the vaults directory.'}
             </p>
           )}
+
+          <div className="mb-1.5 mt-4 flex items-center justify-between">
+            <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-muted">
+              import existing vault
+            </span>
+            <span className="text-[11px] text-muted">optional</span>
+          </div>
+          <VaultDropzone
+            selection={source.selection}
+            scanning={source.scanning}
+            disabled={mutation.isPending}
+            error={source.localError}
+            compact
+            onFolderFiles={(files) => {
+              resetServerError();
+              const folder = folderFromFileList(files);
+              void source.accept(Promise.resolve(folder));
+            }}
+            onZipFile={(file) => {
+              resetServerError();
+              void source.accept(vaultFromZipFile(file));
+            }}
+            onDropEntries={(entries) => {
+              resetServerError();
+              if (entries.length === 0) {
+                source.setLocalError(
+                  "your browser can't read dropped folders; choose a folder or .zip instead",
+                );
+                return;
+              }
+              void source.accept(collectDroppedVault(entries));
+            }}
+            onDropFiles={(files) => {
+              resetServerError();
+              if (files.length === 1 && isZipFile(files[0])) {
+                void source.accept(vaultFromZipFile(files[0]));
+                return;
+              }
+              void source.accept(Promise.resolve(vaultFromFiles(files)));
+            }}
+            onClear={() => {
+              resetServerError();
+              source.clear();
+            }}
+          />
 
           <div className="mt-5 flex justify-end gap-2">
             <button
               type="button"
               className="topaz-btn topaz-btn-ghost h-8"
               onClick={onClose}
-              disabled={mutation.isPending}
+              disabled={busy}
             >
               Cancel
             </button>
             <button
               type="submit"
               className="topaz-btn topaz-btn-primary h-8 min-w-[92px]"
-              disabled={mutation.isPending}
+              disabled={busy}
             >
-              {mutation.isPending ? 'Creating…' : 'Create'}
+              {mutation.isPending
+                ? source.selection
+                  ? 'Importing…'
+                  : 'Creating…'
+                : source.selection
+                  ? 'Import vault'
+                  : 'Create'}
             </button>
           </div>
         </form>
@@ -150,18 +493,14 @@ export function CreateVaultDialog({ onClose, onCreated }: VaultDialogProps) {
   );
 }
 
-type Phase = 'idle' | 'scanning' | 'ready';
-
 export function OpenFolderDialog({ onClose, onCreated }: VaultDialogProps) {
-  const [phase, setPhase] = useState<Phase>('idle');
-  const [selection, setSelection] = useState<CollectedFolder | null>(null);
   const [vaultName, setVaultName] = useState('');
-  const [localError, setLocalError] = useState<string | null>(null);
   const [touched, setTouched] = useState(false);
-  const [dragActive, setDragActive] = useState(false);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const scanIdRef = useRef(0);
   const queryClient = useQueryClient();
+  const source = useVaultImportSource((folder) => {
+    setVaultName(sanitizeVaultName(folder.name));
+    setTouched(false);
+  });
 
   const mutation = useMutation({
     mutationFn: (input: { name: string; files: CollectedFolder['files'] }) =>
@@ -172,89 +511,23 @@ export function OpenFolderDialog({ onClose, onCreated }: VaultDialogProps) {
     },
   });
 
-  useEffect(() => {
-    const input = inputRef.current;
-    if (!input) return;
-    input.webkitdirectory = true;
-    input.multiple = true;
-  }, []);
-
-  const busy = phase === 'scanning' || mutation.isPending;
+  const busy = source.scanning || mutation.isPending;
   const validation = validateVaultName(vaultName);
   const error = mutation.isError
     ? vaultErrorMessage(mutation.error)
-    : localError ?? (touched && validation ? validation : null);
+    : touched && validation
+      ? validation
+      : null;
 
-  async function acceptFolder(task: Promise<CollectedFolder>) {
-    const scanId = scanIdRef.current + 1;
-    scanIdRef.current = scanId;
-    mutation.reset();
-    setLocalError(null);
-    setSelection(null);
-    setPhase('scanning');
-    try {
-      const folder = await task;
-      if (scanIdRef.current !== scanId) return;
-      setSelection(folder);
-      setVaultName(sanitizeVaultName(folder.name));
-      setTouched(false);
-      setPhase('ready');
-    } catch (scanError) {
-      if (scanIdRef.current !== scanId) return;
-      setPhase('idle');
-      setLocalError(
-        scanError instanceof Error ? scanError.message : 'could not read that folder',
-      );
-    }
-  }
-
-  function handleInputChange(event: ChangeEvent<HTMLInputElement>) {
-    const files = Array.from(event.target.files ?? []);
-    event.target.value = '';
-    if (files.length === 0) return;
-    const folder = folderFromFileList(files);
-    if (!folder) {
-      setLocalError('that folder has no files');
-      return;
-    }
-    void acceptFolder(Promise.resolve(folder));
-  }
-
-  function handleDrop(event: DragEvent<HTMLButtonElement>) {
-    event.preventDefault();
-    setDragActive(false);
-    if (busy) return;
-    const items = Array.from(event.dataTransfer.items ?? []);
-    const entries: FileSystemEntry[] = [];
-    for (const item of items) {
-      if (item.kind !== 'file') continue;
-      const entry = item.webkitGetAsEntry();
-      if (!entry) {
-        setLocalError(
-          'your browser can’t read dropped folders; choose a folder instead',
-        );
-        return;
-      }
-      entries.push(entry);
-    }
-    if (entries.length === 0) return;
-    if (entries.length > 1) {
-      setLocalError('drop one folder at a time');
-      return;
-    }
-    const entry = entries[0];
-    if (!entry.isDirectory) {
-      setLocalError('drop a folder, not a file');
-      return;
-    }
-    void acceptFolder(collectDroppedFolder(entry));
+  function resetServerError() {
+    if (mutation.isError) mutation.reset();
   }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setTouched(true);
-    if (!selection || validation || mutation.isPending) return;
-    mutation.mutate({ name: vaultName, files: selection.files });
+    if (!source.selection || validation || busy) return;
+    mutation.mutate({ name: vaultName, files: source.selection.files });
   }
 
   return (
@@ -279,44 +552,53 @@ export function OpenFolderDialog({ onClose, onCreated }: VaultDialogProps) {
               Open folder as vault
             </h2>
             <p className="text-[12px] text-secondary">
-              Choose an existing folder of Markdown files.
+              Choose an existing folder or .zip of Markdown files.
             </p>
           </div>
         </div>
 
-        <input
-          ref={inputRef}
-          type="file"
-          className="hidden"
-          onChange={handleInputChange}
-          aria-hidden="true"
-          tabIndex={-1}
-        />
+        <div className="mt-5">
+          <VaultDropzone
+            selection={source.selection}
+            scanning={source.scanning}
+            disabled={mutation.isPending}
+            error={source.localError}
+            onFolderFiles={(files) => {
+              resetServerError();
+              const folder = folderFromFileList(files);
+              void source.accept(Promise.resolve(folder));
+            }}
+            onZipFile={(file) => {
+              resetServerError();
+              void source.accept(vaultFromZipFile(file));
+            }}
+            onDropEntries={(entries) => {
+              resetServerError();
+              if (entries.length === 0) {
+                source.setLocalError(
+                  "your browser can't read dropped folders; choose a folder or .zip instead",
+                );
+                return;
+              }
+              void source.accept(collectDroppedVault(entries));
+            }}
+            onDropFiles={(files) => {
+              resetServerError();
+              if (files.length === 1 && isZipFile(files[0])) {
+                void source.accept(vaultFromZipFile(files[0]));
+                return;
+              }
+              void source.accept(Promise.resolve(vaultFromFiles(files)));
+            }}
+            onClear={() => {
+              resetServerError();
+              source.clear();
+            }}
+          />
+        </div>
 
-        {phase === 'ready' && selection ? (
-          <form className="mt-5" onSubmit={handleSubmit} noValidate>
-            <div className="flex items-center gap-3 rounded-[8px] border border-hairline bg-elevated px-3 py-2.5">
-              <FolderOpen size={20} aria-hidden="true" className="flex-none text-accent" />
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-[13px] font-medium text-primary">
-                  {selection.name}
-                </p>
-                <p className="text-[11px] text-secondary">
-                  {selection.files.length}{' '}
-                  {selection.files.length === 1 ? 'file' : 'files'} ·{' '}
-                  {formatBytes(selection.totalBytes)}
-                </p>
-              </div>
-              <button
-                type="button"
-                className="topaz-btn topaz-btn-ghost h-7"
-                onClick={() => inputRef.current?.click()}
-                disabled={busy}
-              >
-                change
-              </button>
-            </div>
-
+        {source.selection ? (
+          <form onSubmit={handleSubmit} noValidate>
             <label
               htmlFor="import-vault-name"
               className="mb-1.5 mt-4 block text-[11px] font-medium uppercase tracking-[0.08em] text-muted"
@@ -330,7 +612,7 @@ export function OpenFolderDialog({ onClose, onCreated }: VaultDialogProps) {
               onChange={(event) => {
                 setVaultName(event.target.value);
                 setTouched(true);
-                if (mutation.isError) mutation.reset();
+                resetServerError();
               }}
               disabled={mutation.isPending}
               autoFocus
@@ -366,68 +648,17 @@ export function OpenFolderDialog({ onClose, onCreated }: VaultDialogProps) {
               </button>
             </div>
           </form>
-        ) : phase === 'scanning' ? (
-          <div
-            role="status"
-            className="mt-5 flex min-h-[170px] flex-col items-center justify-center rounded-[8px] border border-dashed border-line px-4 text-center"
-          >
-            <p className="text-[13px] text-secondary">reading folder…</p>
-          </div>
         ) : (
-          <>
+          <div className="mt-5 flex justify-end">
             <button
               type="button"
-              className={`mt-5 flex min-h-[170px] w-full flex-col items-center justify-center gap-2 rounded-[8px] border border-dashed px-4 py-6 text-center transition-colors duration-150 ${
-                dragActive
-                  ? 'border-accent bg-selected'
-                  : 'border-line-strong hover:border-accent hover:bg-hover'
-              }`}
-              onClick={() => inputRef.current?.click()}
-              onDragEnter={(event) => {
-                event.preventDefault();
-                if (!busy) setDragActive(true);
-              }}
-              onDragOver={(event) => {
-                event.preventDefault();
-                if (busy) return;
-                event.dataTransfer.dropEffect = 'copy';
-                setDragActive(true);
-              }}
-              onDragLeave={() => setDragActive(false)}
-              onDrop={handleDrop}
+              className="topaz-btn topaz-btn-ghost h-8"
+              onClick={onClose}
               disabled={busy}
-              data-autofocus
             >
-              <span className="pointer-events-none flex flex-col items-center gap-2">
-                <FolderOpen size={28} aria-hidden="true" className="text-accent" />
-                <span className="text-[13px] font-medium text-primary">
-                  drop a folder here
-                </span>
-                <span className="text-[12px] text-secondary">
-                  or click to choose a folder
-                </span>
-              </span>
+              Cancel
             </button>
-            {error ? (
-              <p role="alert" className="mt-3 text-[12px] text-danger">
-                {error}
-              </p>
-            ) : (
-              <p className="mt-3 text-center text-[11px] text-muted">
-                Everything in the folder is copied into your Topaz vaults directory.
-              </p>
-            )}
-            <div className="mt-5 flex justify-end">
-              <button
-                type="button"
-                className="topaz-btn topaz-btn-ghost h-8"
-                onClick={onClose}
-                disabled={busy}
-              >
-                Cancel
-              </button>
-            </div>
-          </>
+          </div>
         )}
       </div>
     </Modal>

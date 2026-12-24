@@ -64,9 +64,12 @@ tells all open clients (the saving client skips its own echo via a client id).
   `TOPAZ_VAULTS_DIR` after validating the name. `POST /api/vaults/import`
   copies a folder uploaded as multipart form data (`name`, plus `path`/`file`
   pairs), validates every relative path with the path guard, writes into a
-  hidden staging folder, and renames it into place only when complete. Both
-  reject existing names with `409`; imports are capped by
-  `TOPAZ_MAX_UPLOAD_MB`. The filesystem remains the source of truth.
+  hidden staging folder, and renames it into place only when complete. The
+  create-vault dialog optionally accepts a dropped or selected folder, `.zip`
+  export (extracted client-side, e.g. an Obsidian vault export) or loose files
+  and sends it through the import endpoint. Both endpoints reject existing
+  names with `409`; imports are capped by `TOPAZ_MAX_UPLOAD_MB`. The filesystem
+  remains the source of truth.
 - All paths are relative, unix-style, inside a vault.
 - **Path guard**: reject absolute paths, `..`, NUL bytes; canonicalize the
   parent and verify `starts_with(canonical_vault_root)`; never follow a symlink

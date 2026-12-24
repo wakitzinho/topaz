@@ -26,6 +26,23 @@ pub struct FileEntry {
 pub enum FileKind {
     Folder,
     Note,
+    Attachment,
+}
+
+/// Strict MIME mapping for the image types Topaz can safely serve inline.
+pub fn image_mime(path: &str) -> Option<&'static str> {
+    let extension = Path::new(path)
+        .extension()
+        .and_then(|ext| ext.to_str())?
+        .to_ascii_lowercase();
+    match extension.as_str() {
+        "png" => Some("image/png"),
+        "jpg" | "jpeg" => Some("image/jpeg"),
+        "gif" => Some("image/gif"),
+        "webp" => Some("image/webp"),
+        "avif" => Some("image/avif"),
+        _ => None,
+    }
 }
 
 pub fn list_children(root: &Path, rel: &str) -> Result<Vec<FileEntry>, PathError> {
@@ -58,12 +75,18 @@ pub fn list_children(root: &Path, rel: &str) -> Result<Vec<FileEntry>, PathError
                 path: child_rel,
                 kind: FileKind::Note,
             });
+        } else if file_type.is_file() && image_mime(&name).is_some() {
+            entries.push(FileEntry {
+                name,
+                path: child_rel,
+                kind: FileKind::Attachment,
+            });
         }
     }
     entries.sort_by(|a, b| {
         let rank = |kind: FileKind| match kind {
             FileKind::Folder => 0,
-            FileKind::Note => 1,
+            FileKind::Note | FileKind::Attachment => 1,
         };
         rank(a.kind)
             .cmp(&rank(b.kind))

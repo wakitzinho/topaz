@@ -100,12 +100,9 @@ pub fn resolve_dir(root: &Path, rel: &str) -> Result<PathBuf, PathError> {
     Ok(canonical)
 }
 
-/// Resolve an existing markdown note, following symlinks only inside the vault.
-pub fn resolve_existing_note(root: &Path, rel: &str) -> Result<(PathBuf, PathBuf), PathError> {
-    let relative = validate_relative(rel)?;
-    ensure_markdown(&relative)?;
+fn resolve_existing(root: &Path, relative: &Path) -> Result<(PathBuf, PathBuf), PathError> {
     let canonical_root = fs::canonicalize(root)?;
-    let candidate = canonical_root.join(&relative);
+    let candidate = canonical_root.join(relative);
     let canonical = match fs::canonicalize(&candidate) {
         Ok(path) => ensure_inside(&canonical_root, &path)?,
         Err(err) if err.kind() == io::ErrorKind::NotFound => return Err(PathError::NotFound),
@@ -114,19 +111,31 @@ pub fn resolve_existing_note(root: &Path, rel: &str) -> Result<(PathBuf, PathBuf
     if canonical.is_dir() {
         return Err(PathError::IsDirectory);
     }
-    Ok((relative, canonical))
+    Ok((relative.to_path_buf(), canonical))
+}
+
+/// Resolve an existing markdown note, following symlinks only inside the vault.
+pub fn resolve_existing_note(root: &Path, rel: &str) -> Result<(PathBuf, PathBuf), PathError> {
+    let relative = validate_relative(rel)?;
+    ensure_markdown(&relative)?;
+    resolve_existing(root, &relative)
+}
+
+/// Resolve any existing file inside the vault.
+pub fn resolve_existing_file(root: &Path, rel: &str) -> Result<(PathBuf, PathBuf), PathError> {
+    let relative = validate_relative(rel)?;
+    resolve_existing(root, &relative)
 }
 
 #[cfg(test)]
 #[path = "path_guard_tests.rs"]
 mod tests;
 
-/// Resolve a note path for writing. Missing parent directories are created
-/// one component at a time, verifying every existing ancestor stays inside
-/// the vault and is not a symlink escaping it.
-pub fn resolve_note_for_write(root: &Path, rel: &str) -> Result<(PathBuf, PathBuf), PathError> {
+/// Resolve any file path for writing. Missing parent directories are created
+/// one component at a time, verifying every existing ancestor stays inside the
+/// vault and is not a symlink escaping it.
+pub fn resolve_file_for_write(root: &Path, rel: &str) -> Result<(PathBuf, PathBuf), PathError> {
     let relative = validate_relative(rel)?;
-    ensure_markdown(&relative)?;
     let canonical_root = fs::canonicalize(root)?;
 
     let mut current = canonical_root.clone();
@@ -167,4 +176,11 @@ pub fn resolve_note_for_write(root: &Path, rel: &str) -> Result<(PathBuf, PathBu
         }
     }
     Ok((relative, target))
+}
+
+/// Resolve a note path for writing.
+pub fn resolve_note_for_write(root: &Path, rel: &str) -> Result<(PathBuf, PathBuf), PathError> {
+    let relative = validate_relative(rel)?;
+    ensure_markdown(&relative)?;
+    resolve_file_for_write(root, &relative.to_string_lossy())
 }

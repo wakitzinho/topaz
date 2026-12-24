@@ -143,6 +143,47 @@ describe('FileTree', () => {
     });
   });
 
+  it('shows image attachments inside folders and opens them', async () => {
+    mockedListFiles.mockImplementation(async (_vault, path = '') => {
+      if (path === '') {
+        return {
+          path: '',
+          entries: [{ name: 'pictures', path: 'pictures', kind: 'folder' }],
+        };
+      }
+      if (path === 'pictures') {
+        return {
+          path: 'pictures',
+          entries: [
+            { name: 'chart.png', path: 'pictures/chart.png', kind: 'attachment' },
+          ],
+        };
+      }
+      throw new Error(`unexpected path: ${path}`);
+    });
+    const user = userEvent.setup();
+    const onOpenNote = vi.fn();
+    renderTree(null, { onOpenNote });
+
+    await user.click(await screen.findByRole('treeitem', { name: /pictures/ }));
+    const picture = await screen.findByRole('treeitem', { name: /chart\.png/ });
+    expect(picture).toHaveAttribute('data-kind', 'attachment');
+    expect(screen.queryByText('empty folder')).not.toBeInTheDocument();
+
+    await user.click(picture);
+    expect(onOpenNote).toHaveBeenCalledWith('pictures/chart.png', false);
+
+    await user.pointer({ keys: '[MouseRight]', target: picture });
+    const menu = await screen.findByRole('menu', {
+      name: 'file actions for chart.png',
+    });
+    expect(
+      within(menu)
+        .getAllByRole('menuitem')
+        .map((item) => item.textContent),
+    ).toEqual(['open file in new tab', 'bookmark']);
+  });
+
   it('shows an empty state with a new note action', async () => {
     mockedListFiles.mockResolvedValueOnce({ path: '', entries: [] });
     const user = userEvent.setup();

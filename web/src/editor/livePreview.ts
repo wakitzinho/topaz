@@ -11,6 +11,7 @@ import { Decoration, EditorView, WidgetType, keymap } from '@codemirror/view';
 import { syntaxTree } from '@codemirror/language';
 import { insertNewlineContinueMarkupCommand } from '@codemirror/lang-markdown';
 import type { SyntaxNode, Tree } from '@lezer/common';
+import { isImagePath } from '../lib/attachments';
 
 /**
  * Obsidian-style live preview for the markdown editor.
@@ -192,10 +193,26 @@ export function resolveAttachmentSrc(vault: string, notePath: string, target: st
   return `/api/vaults/${encodeURIComponent(vault)}/attachments/${encodedPath}${suffix}`;
 }
 
-const IMAGE_EXTENSIONS = /\.(png|jpe?g|gif|webp|avif|svg)$/i;
-
 export function isImageTarget(target: string): boolean {
-  return IMAGE_EXTENSIONS.test(target.split(/[?#]/)[0]);
+  return isImagePath(target);
+}
+
+/**
+ * Extract a safe URL from a raw HTML anchor's href. Obsidian notes sometimes
+ * contain a Markdown link pasted inside the attribute, e.g.
+ * `<a href="[Title](https://example.com)">text</a>`.
+ */
+function anchorHref(raw: string): string | null {
+  let value = raw.trim();
+  const markdownLink = /^\[[^\]]*\]\((.*)\)$/.exec(value);
+  if (markdownLink) value = markdownLink[1].trim();
+  const titleMatch = /^(.*?)\s+["'][^"']*["']$/.exec(value);
+  if (titleMatch) value = titleMatch[1].trim();
+  if (value.startsWith('<') && value.endsWith('>')) value = value.slice(1, -1).trim();
+  if (!value) return null;
+  const scheme = /^([a-zA-Z][a-zA-Z0-9+.-]*):/.exec(value);
+  if (scheme && !/^(https?|mailto)$/i.test(scheme[1])) return null;
+  return value;
 }
 
 export function tableAlignments(delimiterRow: string): Array<'left' | 'center' | 'right'> {
@@ -711,6 +728,7 @@ export function buildLivePreviewDecorations(
   const horizontalRules: RangeLike[] = [];
   const links: LinkInfo[] = [];
   const bareUrls: RangeLike[] = [];
+  const htmlTags: RangeLike[] = [];
 
   const listStack: Array<{ ordered: boolean; next: number | null }> = [];
   const ancestorNames: string[] = [];
@@ -796,6 +814,8 @@ export function buildLivePreviewDecorations(
         if (!blockActive(node.from, node.to)) suppressed = true;
       } else if (name === 'HorizontalRule') {
         horizontalRules.push({ from: node.from, to: node.to });
+      } else if (name === 'HTMLTag') {
+        htmlTags.push({ from: node.from, to: node.to });
       } else if (name === 'Link' || name === 'Image') {
         links.push({ kind: name === 'Link' ? 'link' : 'image', from: node.from, to: node.to, node: node.node });
       } else if (name === 'Autolink') {
@@ -1010,6 +1030,37 @@ export function buildLivePreviewDecorations(
     }
   }
 
+  /* Raw HTML anchors: render `<a href="...">text</a>` as a clickable link,
+     hiding the tags while the cursor is elsewhere. */
+  const htmlAnchorRanges: RangeLike[] = [];
+  for (let i = 0; i < htmlTags.length; i += 1) {
+    const open = htmlTags[i];
+    const openText = text.slice(open.from, open.to);
+    if (!/^<a(?:\s|>)/i.test(openText)) continue;
+    let closeIndex = -1;
+    for (let j = i + 1; j < htmlTags.length; j += 1) {
+      if (/^<\/a\s*>/i.test(text.slice(htmlTags[j].from, htmlTags[j].to))) {
+        closeIndex = j;
+        break;
+      }
+    }
+    if (closeIndex === -1) continue;
+    const close = htmlTags[closeIndex];
+    i = closeIndex;
+    const hrefMatch = /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(openText);
+    const rawHref = hrefMatch?.[1] ?? hrefMatch?.[2] ?? hrefMatch?.[3] ?? '';
+    const href = anchorHref(rawHref);
+    if (!href) continue;
+    htmlAnchorRanges.push({ from: open.from, to: close.to });
+    if (!lineActive(open.from) && !lineActive(close.from)) {
+      hide(open.from, open.to);
+      hide(close.from, close.to);
+      if (close.from > open.to) {
+        mark(open.to, close.from, 'cm-link', { 'data-href': href });
+      }
+    }
+  }
+
   /* Obsidian inline extensions scanned from source text:
      wikilinks, embeds, ==highlight== and #tags. */
   const regexExclusions: RangeLike[] = [
@@ -1017,6 +1068,7 @@ export function buildLivePreviewDecorations(
     ...tableRanges,
     ...calloutBracketRanges,
     ...(frontmatterRange ? [frontmatterRange] : []),
+    ...htmlAnchorRanges,
   ];
   const occupied: RangeLike[] = [];
   const wikilinkRanges: RangeLike[] = [];

@@ -1,4 +1,4 @@
-export type FileKind = 'folder' | 'note';
+export type FileKind = 'folder' | 'note' | 'attachment';
 
 export interface Vault {
   name: string;

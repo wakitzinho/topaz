@@ -22,10 +22,12 @@ docker compose up --build
 Run `mkdir -p vaults` as your normal user, not root. Compose refuses to start
 if `./vaults` is missing so it cannot silently create a root-owned mount point.
 
-Open <http://localhost:8080>. Create a vault from the welcome dialog, or use
-**Open folder as vault** to copy an existing Markdown folder into the vaults
-directory. You can also put one folder per vault inside `./vaults` (or mount
-your own vault directory there); Topaz discovers those folders at startup.
+Open <http://localhost:8080>. Create a vault from the welcome dialog and
+optionally drop in an existing vault folder or `.zip` export (for example from
+Obsidian) to copy it into the vaults directory, or use **Open folder as vault**
+for the same import flow. You can also put one folder per vault inside
+`./vaults` (or mount your own vault directory there); Topaz discovers those
+folders at startup.
 
 The container runs as UID/GID `1000:1000` to match typical bind-mount
 ownership. If your vault files belong to another user, either `chown` them to
@@ -99,8 +101,9 @@ npm install
 npm run dev
 ```
 
-Create a vault from the welcome dialog, import an existing folder, or drop a
-folder with notes into `../vaults`, for example `vaults/demo/hello.md`.
+Create a vault from the welcome dialog, import an existing folder or `.zip`
+export, or drop a folder with notes into `../vaults`, for example
+`vaults/demo/hello.md`.
 
 ### Checks
 

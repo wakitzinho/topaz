@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { FileText, Search } from 'lucide-react';
+import { FileText, Image as ImageIcon, Search } from 'lucide-react';
 import { listFiles } from '../lib/api';
 import { displayEntryName } from '../lib/routes';
 import type { FileEntry } from '../lib/types';
@@ -16,7 +16,7 @@ interface QuickSwitcherProps {
 async function collectNotes(vault: string, dir = '', notes: FileEntry[] = []): Promise<FileEntry[]> {
   const response = await listFiles(vault, dir);
   for (const entry of response.entries) {
-    if (entry.kind === 'note') {
+    if (entry.kind === 'note' || entry.kind === 'attachment') {
       notes.push(entry);
     } else if (entry.kind === 'folder') {
       await collectNotes(vault, entry.path, notes);
@@ -118,7 +118,11 @@ export function QuickSwitcher({ vault, onClose, onSelect }: QuickSwitcherProps) 
                   onMouseEnter={() => setActiveIndex(index)}
                   onClick={() => onSelect(note.path)}
                 >
-                  <FileText size={15} aria-hidden="true" className="flex-none text-muted" />
+                  {note.kind === 'attachment' ? (
+                    <ImageIcon size={15} aria-hidden="true" className="flex-none text-muted" />
+                  ) : (
+                    <FileText size={15} aria-hidden="true" className="flex-none text-muted" />
+                  )}
                   <span className="min-w-0 flex-1 truncate">{displayEntryName(note)}</span>
                   {folder ? (
                     <span className="max-w-[45%] truncate text-[11px] text-muted">{folder}</span>

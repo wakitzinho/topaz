@@ -16,10 +16,12 @@ import {
   X,
 } from 'lucide-react';
 import { ApiError, getNote, listVaults } from '../lib/api';
+import { isImagePath } from '../lib/attachments';
 import { formatWords, saveStatusLabel } from '../lib/format';
 import type { SaveStatus, TextStats } from '../lib/format';
 import { useCreateNote, useLogout } from '../lib/hooks';
 import {
+  fileName,
   noteRoute,
   noteTitleFromPath,
   parseWorkspacePath,
@@ -31,6 +33,7 @@ import {
   useUiStore,
 } from '../lib/store';
 import type { Note, Vault } from '../lib/types';
+import { AttachmentPreview } from './AttachmentPreview';
 import { EmptyState } from './EmptyState';
 import { NoteEditor } from './NoteEditor';
 import { QuickSwitcher } from './QuickSwitcher';
@@ -55,16 +58,19 @@ function useIsMobile(): boolean {
 
 function TabTitle({ vault, path }: { vault: string; path: string }) {
   const queryClient = useQueryClient();
+  const attachment = isImagePath(path);
   const cached = queryClient.getQueryData<Note>(['note', vault, path]);
   const noteQuery = useQuery({
     queryKey: ['note', vault, path],
     queryFn: () => getNote(vault, path),
-    enabled: !cached,
+    enabled: !attachment && !cached,
     staleTime: 30_000,
     retry: false,
     refetchOnWindowFocus: false,
   });
-  const title = noteQuery.data?.title ?? cached?.title ?? noteTitleFromPath(path);
+  const title = attachment
+    ? fileName(path)
+    : noteQuery.data?.title ?? cached?.title ?? noteTitleFromPath(path);
   return <>{title}</>;
 }
 
@@ -220,11 +226,12 @@ function Workspace({ vault, notePath }: WorkspaceProps) {
   const vaults = vaultsQuery.data?.vaults;
   const vaultList: Vault[] = vaults ?? [];
   const vaultKnown = !vaults || vaults.some((item) => item.name === vault);
+  const activeIsAttachment = Boolean(notePath) && isImagePath(notePath ?? '');
 
   const noteQuery = useQuery({
     queryKey: ['note', vault, notePath],
     queryFn: () => getNote(vault, notePath ?? ''),
-    enabled: Boolean(notePath) && vaultKnown,
+    enabled: Boolean(notePath) && !activeIsAttachment && vaultKnown,
     retry: false,
     refetchOnWindowFocus: false,
   });
@@ -289,12 +296,15 @@ function Workspace({ vault, notePath }: WorkspaceProps) {
   );
 
   useEffect(() => {
-    const title = noteQuery.data?.title;
+    const title =
+      activeIsAttachment && notePath
+        ? fileName(notePath)
+        : noteQuery.data?.title;
     document.title = title ? `${title} — topaz` : 'topaz';
     return () => {
       document.title = 'topaz';
     };
-  }, [noteQuery.data?.title]);
+  }, [activeIsAttachment, notePath, noteQuery.data?.title]);
 
   useEffect(() => {
     if (vaultsQuery.isPending) return;
@@ -438,8 +448,10 @@ function Workspace({ vault, notePath }: WorkspaceProps) {
     : null;
 
   const activeTitle =
-    noteQuery.data?.title ??
-    (notePath ? notePath.split('/').pop()?.replace(/\.md$/i, '') ?? notePath : null);
+    activeIsAttachment && notePath
+      ? fileName(notePath)
+      : noteQuery.data?.title ??
+        (notePath ? notePath.split('/').pop()?.replace(/\.md$/i, '') ?? notePath : null);
 
   const noteLoadError = noteQuery.error;
   const noteNotFound =
@@ -731,6 +743,8 @@ function Workspace({ vault, notePath }: WorkspaceProps) {
                 </button>
               </div>
             </div>
+          ) : activeIsAttachment && notePath ? (
+            <AttachmentPreview key={notePath} vault={vault} path={notePath} />
           ) : noteQuery.isPending ? (
             <div
               role="status"
