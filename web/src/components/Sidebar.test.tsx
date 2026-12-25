@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
@@ -19,6 +19,7 @@ vi.mock('../lib/api', () => ({
   copyNote: vi.fn(),
   deleteNote: vi.fn(),
   createNote: vi.fn(),
+  uploadAttachment: vi.fn(),
   moveNote: vi.fn(),
   logout: vi.fn(),
   getSettings: vi.fn(async () => ({
@@ -115,5 +116,21 @@ describe('Sidebar', () => {
       'that name is not allowed',
     );
     expect(mockedCreateFolder).not.toHaveBeenCalled();
+  });
+
+  it('swallows OS file drops outside the tree instead of navigating', async () => {
+    renderSidebar();
+    const toolbarButton = await screen.findByRole('button', { name: 'new note' });
+    const file = new File(['# hi\n'], 'hi.md', { type: 'text/markdown' });
+    const dataTransfer = {
+      types: ['Files'],
+      files: [file],
+      items: [],
+      dropEffect: 'none',
+    };
+
+    // fireEvent returns false when the handler calls preventDefault.
+    expect(fireEvent.dragOver(toolbarButton, { dataTransfer })).toBe(false);
+    expect(fireEvent.drop(toolbarButton, { dataTransfer })).toBe(false);
   });
 });

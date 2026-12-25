@@ -4,6 +4,7 @@ import { normalizeSettings } from './settings';
 import type { CustomFont, DeleteMode, VaultSettings } from './settings';
 export type { CustomFont, DeleteMode, VaultSettings } from './settings';
 import type {
+  AttachmentResponse,
   ConflictPayload,
   FilesResponse,
   FolderResponse,
@@ -212,6 +213,20 @@ export function copyNote(
   return request<Note>(`/api/vaults/${encodeURIComponent(vault)}/notes/copy`, {
     method: 'POST',
     body: payload,
+  });
+}
+
+export function uploadAttachment(
+  vault: string,
+  path: string,
+  file: File,
+): Promise<AttachmentResponse> {
+  const form = new FormData();
+  form.append('path', path);
+  form.append('file', file, file.name);
+  return request<AttachmentResponse>(`/api/vaults/${encodeURIComponent(vault)}/attachments`, {
+    method: 'POST',
+    form,
   });
 }
 

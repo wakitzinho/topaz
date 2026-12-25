@@ -39,3 +39,7 @@ export interface ConflictPayload {
 export interface FolderResponse {
   path: string;
 }
+
+export interface AttachmentResponse {
+  path: string;
+}

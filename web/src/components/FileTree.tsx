@@ -5,7 +5,7 @@ import type {
   MouseEvent as ReactMouseEvent,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import {
   Bookmark,
@@ -20,7 +20,14 @@ import {
 import { fileOperationErrorMessage, listFiles } from '../lib/api';
 import { isImagePath } from '../lib/attachments';
 import { useBookmarkStore } from '../lib/bookmarks';
-import { useCopyNote, useDeleteNote, useMoveNote, useVaultSettings } from '../lib/hooks';
+import { collectDroppedFiles, uploadDroppedFiles } from '../lib/dropFiles';
+import {
+  invalidateVaultFiles,
+  useCopyNote,
+  useDeleteNote,
+  useMoveNote,
+  useVaultSettings,
+} from '../lib/hooks';
 import {
   displayEntryName,
   fileName,
@@ -73,7 +80,19 @@ function hasFileDrag(event: DragEvent, draggingPath: string | null): boolean {
   if (draggingPath) return true;
   const types = event.dataTransfer?.types;
   if (!types) return false;
-  return Array.from(types).includes('application/x-topaz-path');
+  const list = Array.from(types);
+  return list.includes('application/x-topaz-path') || list.includes('Files');
+}
+
+function hasExternalFileDrag(event: DragEvent, draggingPath: string | null): boolean {
+  if (draggingPath) return false;
+  const types = event.dataTransfer?.types;
+  return types ? Array.from(types).includes('Files') : false;
+}
+
+interface OperationMessage {
+  tone: 'error' | 'success';
+  text: string;
 }
 
 function readDraggedPath(event: DragEvent, fallback: string | null): string | null {
@@ -97,6 +116,7 @@ export function FileTree({
   onPathDeleted,
 }: FileTreeProps) {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
 
   const rootQuery = useQuery({
     queryKey: ['files', vault, ''],
@@ -122,7 +142,13 @@ export function FileTree({
   const [draggingPath, setDraggingPath] = useState<string | null>(null);
   const dragPathRef = useRef<string | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
-  const [operationError, setOperationError] = useState<string | null>(null);
+  const [externalDrag, setExternalDrag] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [operationMessage, setOperationMessage] = useState<OperationMessage | null>(null);
+
+  const setOperationError = useCallback((message: string | null) => {
+    setOperationMessage(message === null ? null : { tone: 'error', text: message });
+  }, []);
 
   const closeMenu = useCallback(() => setMenu(null), []);
 
@@ -142,7 +168,7 @@ export function FileTree({
       setOperationError(null);
       await moveMutation.mutateAsync({ from, to });
     },
-    [moveMutation],
+    [moveMutation, setOperationError],
   );
 
   const dropMove = useCallback(
@@ -155,7 +181,7 @@ export function FileTree({
         setOperationError(fileOperationErrorMessage(error, 'could not move file'));
       }
     },
-    [moveMutation],
+    [moveMutation, setOperationError],
   );
 
   const copyFile = useCallback(
@@ -167,7 +193,7 @@ export function FileTree({
         setOperationError(fileOperationErrorMessage(error, 'could not copy file'));
       }
     },
-    [copyMutation],
+    [copyMutation, setOperationError],
   );
 
   const deleteFile = useCallback(
@@ -175,7 +201,7 @@ export function FileTree({
       setOperationError(null);
       await deleteMutation.mutateAsync({ path });
     },
-    [deleteMutation],
+    [deleteMutation, setOperationError],
   );
 
   const handlers = useMemo<TreeHandlers>(
@@ -203,16 +229,56 @@ export function FileTree({
         dragPathRef.current = null;
         setDraggingPath(null);
         setDropTarget(null);
+        setExternalDrag(false);
       },
     }),
-    [openNote],
+    [openNote, setOperationError],
+  );
+
+  const handleExternalDrop = useCallback(
+    async (dataTransfer: DataTransfer | null, destination: string) => {
+      setOperationMessage(null);
+      setUploading(true);
+      try {
+        const dropped = await collectDroppedFiles(dataTransfer);
+        if (dropped.length === 0) {
+          setOperationMessage({ tone: 'error', text: 'could not read the dropped files' });
+          return;
+        }
+        const result = await uploadDroppedFiles(vault, destination, dropped);
+        if (result.added.length > 0) {
+          invalidateVaultFiles(queryClient, vault);
+        }
+        const where = destination ? `to ${destination}` : 'to the vault root';
+        const addedText =
+          result.added.length === 1
+            ? `added 1 file ${where}`
+            : `added ${result.added.length} files ${where}`;
+        if (result.failures.length > 0) {
+          const text =
+            result.added.length > 0
+              ? `${addedText} · ${result.failures.join(' · ')}`
+              : result.failures.join(' · ');
+          setOperationMessage({ tone: 'error', text });
+        } else {
+          setOperationMessage({ tone: 'success', text: addedText });
+        }
+      } catch (error) {
+        setOperationError(fileOperationErrorMessage(error, 'could not add dropped files'));
+      } finally {
+        setUploading(false);
+      }
+    },
+    [queryClient, setOperationError, vault],
   );
 
   const handleTreeDragOver = useCallback(
     (event: DragEvent<HTMLDivElement>) => {
       if (!hasFileDrag(event, dragPathRef.current)) return;
       event.preventDefault();
-      if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+      const external = hasExternalFileDrag(event, dragPathRef.current);
+      if (event.dataTransfer) event.dataTransfer.dropEffect = external ? 'copy' : 'move';
+      setExternalDrag(external);
       const target = dropFolderFromEvent(event);
       setDropTarget((current) => (current === target ? current : target));
     },
@@ -222,45 +288,82 @@ export function FileTree({
   const handleTreeDragLeave = useCallback((event: DragEvent<HTMLDivElement>) => {
     if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
     setDropTarget(null);
+    setExternalDrag(false);
   }, []);
 
   const handleTreeDrop = useCallback(
     (event: DragEvent<HTMLDivElement>) => {
       event.preventDefault();
+      event.stopPropagation();
       const destination = dropFolderFromEvent(event);
-      const dragged = readDraggedPath(event, dragPathRef.current);
+      const dataTransfer = event.dataTransfer;
+      const internalPath = dragPathRef.current;
+      const isExternal =
+        !internalPath &&
+        ((dataTransfer?.files?.length ?? 0) > 0 ||
+          hasExternalFileDrag(event, internalPath));
       dragPathRef.current = null;
       setDropTarget(null);
       setDraggingPath(null);
+      setExternalDrag(false);
+      if (isExternal) {
+        void handleExternalDrop(dataTransfer, destination);
+        return;
+      }
+      const dragged = readDraggedPath(event, internalPath);
       if (dragged) void dropMove(dragged, destination);
     },
-    [dropMove],
+    [dropMove, handleExternalDrop],
   );
+
+  const dragActive = Boolean(draggingPath || externalDrag);
 
   if (rootQuery.isPending) {
     return (
-      <div role="status" className="px-4 py-3 text-[12px] text-muted">
-        loading files…
+      <div
+        className="topaz-tree-root"
+        data-drag-active={dragActive ? 'true' : 'false'}
+        data-external-drag={externalDrag ? 'true' : 'false'}
+        data-drop-target={dragActive && dropTarget === '' ? 'true' : 'false'}
+        onDragEnter={handleTreeDragOver}
+        onDragOver={handleTreeDragOver}
+        onDragLeave={handleTreeDragLeave}
+        onDrop={handleTreeDrop}
+      >
+        <div role="status" className="px-4 py-3 text-[12px] text-muted">
+          loading files…
+        </div>
       </div>
     );
   }
 
   if (rootQuery.isError) {
     return (
-      <EmptyState
-        compact
-        title="couldn't load files"
-        description="check the server connection."
-        action={
-          <button
-            type="button"
-            className="topaz-btn topaz-btn-ghost"
-            onClick={() => rootQuery.refetch()}
-          >
-            retry
-          </button>
-        }
-      />
+      <div
+        className="topaz-tree-root"
+        data-drag-active={dragActive ? 'true' : 'false'}
+        data-external-drag={externalDrag ? 'true' : 'false'}
+        data-drop-target={dragActive && dropTarget === '' ? 'true' : 'false'}
+        onDragEnter={handleTreeDragOver}
+        onDragOver={handleTreeDragOver}
+        onDragLeave={handleTreeDragLeave}
+        onDrop={handleTreeDrop}
+      >
+        <EmptyState
+          compact
+          title="couldn't load files"
+          description="check the server connection."
+          action={
+            <button
+              type="button"
+              className="topaz-btn topaz-btn-ghost"
+              onClick={() => rootQuery.refetch()}
+            >
+              retry
+            </button>
+          }
+        />
+      </div>
     );
   }
 
@@ -269,24 +372,49 @@ export function FileTree({
   return (
     <div
       className="topaz-tree-root"
-      data-drag-active={draggingPath ? 'true' : 'false'}
-      data-drop-target={draggingPath && dropTarget === '' ? 'true' : 'false'}
+      data-drag-active={dragActive ? 'true' : 'false'}
+      data-external-drag={externalDrag ? 'true' : 'false'}
+      data-drop-target={dragActive && dropTarget === '' ? 'true' : 'false'}
       onDragEnter={handleTreeDragOver}
       onDragOver={handleTreeDragOver}
       onDragLeave={handleTreeDragLeave}
       onDrop={handleTreeDrop}
     >
-      {operationError ? (
+      {uploading ? (
+        <div
+          role="status"
+          className="mx-1 mb-1 rounded-md border border-hairline bg-elevated px-2 py-1.5 text-[11px] text-muted"
+        >
+          adding dropped files…
+        </div>
+      ) : null}
+
+      {operationMessage?.tone === 'error' ? (
         <div
           role="alert"
           className="mx-1 mb-1 flex items-start gap-1.5 rounded-md border border-hairline bg-elevated px-2 py-1.5 text-[11px] text-danger"
         >
-          <span className="min-w-0 flex-1">{operationError}</span>
+          <span className="min-w-0 flex-1">{operationMessage.text}</span>
           <button
             type="button"
             className="flex-none text-muted hover:text-primary"
             aria-label="dismiss error"
-            onClick={() => setOperationError(null)}
+            onClick={() => setOperationMessage(null)}
+          >
+            ×
+          </button>
+        </div>
+      ) : operationMessage?.tone === 'success' ? (
+        <div
+          role="status"
+          className="mx-1 mb-1 flex items-start gap-1.5 rounded-md border border-hairline bg-elevated px-2 py-1.5 text-[11px] text-success"
+        >
+          <span className="min-w-0 flex-1">{operationMessage.text}</span>
+          <button
+            type="button"
+            className="flex-none text-muted hover:text-primary"
+            aria-label="dismiss message"
+            onClick={() => setOperationMessage(null)}
           >
             ×
           </button>
@@ -297,7 +425,7 @@ export function FileTree({
         <EmptyState
           compact
           title="no notes yet"
-          description="create your first markdown note."
+          description="drop .md files or images here, or create your first markdown note."
           action={
             <button
               type="button"
@@ -316,6 +444,7 @@ export function FileTree({
           depth={0}
           activePath={activePath}
           draggingPath={draggingPath}
+          externalDrag={externalDrag}
           dropTarget={dropTarget}
           bookmarkedSet={bookmarkedSet}
           handlers={handlers}
@@ -528,6 +657,7 @@ interface TreeLevelProps {
   depth: number;
   activePath: string | null;
   draggingPath: string | null;
+  externalDrag: boolean;
   dropTarget: string | null;
   bookmarkedSet: Set<string>;
   handlers: TreeHandlers;
@@ -539,6 +669,7 @@ function TreeLevel({
   depth,
   activePath,
   draggingPath,
+  externalDrag,
   dropTarget,
   bookmarkedSet,
   handlers,
@@ -566,6 +697,7 @@ function TreeLevel({
               depth={depth}
               activePath={activePath}
               draggingPath={draggingPath}
+              externalDrag={externalDrag}
               dropTarget={dropTarget}
               bookmarkedSet={bookmarkedSet}
               handlers={handlers}
@@ -594,6 +726,7 @@ interface FolderRowProps {
   depth: number;
   activePath: string | null;
   draggingPath: string | null;
+  externalDrag: boolean;
   dropTarget: string | null;
   bookmarkedSet: Set<string>;
   handlers: TreeHandlers;
@@ -605,6 +738,7 @@ function FolderRow({
   depth,
   activePath,
   draggingPath,
+  externalDrag,
   dropTarget,
   bookmarkedSet,
   handlers,
@@ -621,7 +755,7 @@ function FolderRow({
   });
 
   return (
-    <li role="none">
+    <li role="none" data-drop-folder={entry.path}>
       <button
         type="button"
         role="treeitem"
@@ -642,8 +776,10 @@ function FolderRow({
           }`}
         />
         <span className="min-w-0 flex-1 truncate text-left">{entry.name}</span>
-        {draggingPath && dropTarget === entry.path ? (
-          <span className="topaz-drop-hint">move here</span>
+        {(draggingPath || externalDrag) && dropTarget === entry.path ? (
+          <span className="topaz-drop-hint">
+            {externalDrag && !draggingPath ? 'drop here' : 'move here'}
+          </span>
         ) : null}
       </button>
 
@@ -678,6 +814,7 @@ function FolderRow({
             depth={depth + 1}
             activePath={activePath}
             draggingPath={draggingPath}
+            externalDrag={externalDrag}
             dropTarget={dropTarget}
             bookmarkedSet={bookmarkedSet}
             handlers={handlers}

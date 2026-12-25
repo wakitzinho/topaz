@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { CSSProperties } from 'react';
+import type { CSSProperties, DragEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -57,6 +57,15 @@ export function Sidebar({
     ? vaults
     : [{ name: vault }, ...vaults];
 
+  // Drops land in the file tree below. Keep stray OS file drags over the
+  // rest of the sidebar from making the browser navigate to the file.
+  const preventFileDrop = (event: DragEvent<HTMLElement>) => {
+    const types = event.dataTransfer?.types;
+    if (types && Array.from(types).includes('Files')) {
+      event.preventDefault();
+    }
+  };
+
   const refreshTree = () => {
     void queryClient.invalidateQueries({ queryKey: ['files', vault] });
   };
@@ -66,6 +75,8 @@ export function Sidebar({
       id="topaz-sidebar"
       aria-label="file sidebar"
       className={`topaz-sidebar ${open ? 'is-open' : ''}`}
+      onDragOver={preventFileDrop}
+      onDrop={preventFileDrop}
       style={
         {
           width: open ? `${width}px` : '0px',

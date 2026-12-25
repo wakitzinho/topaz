@@ -4,7 +4,14 @@ import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { FileTree } from './FileTree';
-import { copyNote, deleteNote, listFiles, moveNote } from '../lib/api';
+import {
+  copyNote,
+  createNote,
+  deleteNote,
+  listFiles,
+  moveNote,
+  uploadAttachment,
+} from '../lib/api';
 import { useBookmarkStore } from '../lib/bookmarks';
 import type { FilesResponse, Note } from '../lib/types';
 
@@ -23,6 +30,7 @@ vi.mock('../lib/api', () => {
     copyNote: vi.fn(),
     deleteNote: vi.fn(),
     createNote: vi.fn(),
+    uploadAttachment: vi.fn(),
     logout: vi.fn(),
     getSettings: vi.fn(async () => ({
       appearance: { accent: '#e8a33d', fontFamily: 'Inter', fontSize: 16 },
@@ -47,6 +55,8 @@ const mockedListFiles = vi.mocked(listFiles);
 const mockedMoveNote = vi.mocked(moveNote);
 const mockedCopyNote = vi.mocked(copyNote);
 const mockedDeleteNote = vi.mocked(deleteNote);
+const mockedUploadAttachment = vi.mocked(uploadAttachment);
+const mockedCreateNote = vi.mocked(createNote);
 
 function LocationProbe() {
   const location = useLocation();
@@ -116,6 +126,12 @@ beforeEach(() => {
   mockedCopyNote.mockResolvedValue(note('alpha-copy.md', 'alpha'));
   mockedDeleteNote.mockReset();
   mockedDeleteNote.mockResolvedValue(undefined);
+  mockedCreateNote.mockReset();
+  mockedCreateNote.mockImplementation(async (_vault, payload) =>
+    note(payload.path, payload.path),
+  );
+  mockedUploadAttachment.mockReset();
+  mockedUploadAttachment.mockResolvedValue({ path: 'chart.png' });
   useBookmarkStore.setState({ byVault: {} });
 });
 
@@ -413,5 +429,113 @@ describe('FileTree', () => {
       });
     });
     expect(onPathMoved).toHaveBeenCalledWith('alpha.md', 'docs/alpha.md');
+  });
+
+  it('adds a dropped markdown file to the folder it is dropped on', async () => {
+    renderTree();
+    const folder = await screen.findByRole('treeitem', { name: /docs/ });
+    const file = new File(['# dropped\n'], 'dropped.md', { type: 'text/markdown' });
+    const dataTransfer = {
+      types: ['Files'],
+      files: [file],
+      items: [],
+      dropEffect: 'none',
+    };
+
+    fireEvent.dragOver(folder, { dataTransfer });
+    expect(folder).toHaveAttribute('data-drop-target', 'true');
+    expect(screen.getByText('drop here')).toBeInTheDocument();
+
+    fireEvent.drop(folder, { dataTransfer });
+    await waitFor(() => {
+      expect(mockedCreateNote).toHaveBeenCalledWith('main', {
+        path: 'docs/dropped.md',
+        content: '# dropped\n',
+      });
+    });
+    expect(await screen.findByText('added 1 file to docs')).toBeInTheDocument();
+  });
+
+  it('adds a dropped image to the vault root when dropped on the tree background', async () => {
+    renderTree();
+    await screen.findByRole('tree');
+    const file = new File(['png-bytes'], 'chart.png', { type: 'image/png' });
+    const dataTransfer = {
+      types: ['Files'],
+      files: [file],
+      items: [],
+      dropEffect: 'none',
+    };
+    const root = document.querySelector('.topaz-tree-root');
+    expect(root).not.toBeNull();
+
+    fireEvent.dragOver(root as Element, { dataTransfer });
+    expect(root).toHaveAttribute('data-drop-target', 'true');
+    fireEvent.drop(root as Element, { dataTransfer });
+
+    await waitFor(() => {
+      expect(mockedUploadAttachment).toHaveBeenCalledWith('main', 'chart.png', file);
+    });
+    expect(
+      await screen.findByText('added 1 file to the vault root'),
+    ).toBeInTheDocument();
+  });
+
+  it('adds a file dropped on a note to that note folder', async () => {
+    renderTree('docs/child.md');
+    const child = await screen.findByRole('treeitem', { name: /child/ });
+    const file = new File(['# sibling\n'], 'sibling.md', { type: 'text/markdown' });
+    const dataTransfer = {
+      types: ['Files'],
+      files: [file],
+      items: [],
+      dropEffect: 'none',
+    };
+
+    fireEvent.drop(child, { dataTransfer });
+
+    await waitFor(() => {
+      expect(mockedCreateNote).toHaveBeenCalledWith('main', {
+        path: 'docs/sibling.md',
+        content: '# sibling\n',
+      });
+    });
+  });
+
+  it('reports unsupported dropped files instead of uploading them', async () => {
+    renderTree();
+    const folder = await screen.findByRole('treeitem', { name: /docs/ });
+    const file = new File(['pdf-bytes'], 'paper.pdf', { type: 'application/pdf' });
+    const dataTransfer = {
+      types: ['Files'],
+      files: [file],
+      items: [],
+      dropEffect: 'none',
+    };
+
+    fireEvent.drop(folder, { dataTransfer });
+
+    expect(
+      await screen.findByRole('alert'),
+    ).toHaveTextContent(/paper\.pdf \(only \.md notes/);
+    expect(mockedCreateNote).not.toHaveBeenCalled();
+    expect(mockedUploadAttachment).not.toHaveBeenCalled();
+  });
+
+  it('reports a conflict when a dropped file already exists', async () => {
+    mockedCreateNote.mockRejectedValueOnce(new Error('already-exists-marker'));
+    renderTree();
+    const folder = await screen.findByRole('treeitem', { name: /docs/ });
+    const file = new File(['# dropped\n'], 'dropped.md', { type: 'text/markdown' });
+    const dataTransfer = {
+      types: ['Files'],
+      files: [file],
+      items: [],
+      dropEffect: 'none',
+    };
+
+    fireEvent.drop(folder, { dataTransfer });
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/could not add dropped\.md/);
   });
 });

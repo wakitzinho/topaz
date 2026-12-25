@@ -228,7 +228,13 @@ does not match. Events: `note:created`, `note:updated`, `note:deleted`,
   decorations, wikilink/tag autocomplete, keymap, history, search, theme.
   Autosave: debounce 600ms after the last change, `PUT` with `baseHash`. On
   409 show a conflict banner: keep mine / reload theirs / save as copy.
-- File tree: virtualized once vaults grow large.
+- File tree: virtualized once vaults grow large. Files dragged from the OS
+  can be dropped on the sidebar tree: the row under the cursor picks the
+  destination folder (a folder row, or a note's parent folder; the tree
+  background means the vault root). Markdown files are created as notes and
+  images uploaded as attachments through the existing endpoints; dropped
+  folders are walked recursively, and unsupported or conflicting files are
+  reported in the tree instead of being stored.
 - Graph: canvas + d3-force simulation in a web worker if it ever janks.
 
 ## 9. Configuration

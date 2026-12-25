@@ -293,6 +293,20 @@ export async function vaultFromZipFile(file: File): Promise<CollectedFolder> {
   return normalizeArchive(stripExtension(file.name), files);
 }
 
+/**
+ * Collect every file under the given dropped OS entries, keeping paths
+ * relative to the drop itself (a dropped folder keeps its own name).
+ */
+export async function collectFilesFromEntries(
+  entries: FileSystemEntry[],
+): Promise<ImportFile[]> {
+  const files: ImportFile[] = [];
+  for (const entry of entries) {
+    await walkEntry(entry, '', files);
+  }
+  return files;
+}
+
 /** Wrap loose files picked or dropped from the OS as a flat vault. */
 export function vaultFromFiles(fileList: File[]): CollectedFolder | null {
   if (fileList.length === 0) return null;
