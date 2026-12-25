@@ -15,7 +15,7 @@ import {
 } from './api';
 import { clearNoteDraft, getNoteDraft } from './noteDrafts';
 import { registerMovedNotePath } from './noteMoves';
-import { copyPathFor, noteTitleFromPath, untitledPath } from './routes';
+import { copyPathFor, isCanvasPath, noteTitleFromPath, untitledPath } from './routes';
 import { DEFAULT_SETTINGS } from './settings';
 import type { CustomFont, DeleteMode, VaultSettings } from './settings';
 import { useBookmarkStore } from './bookmarks';
@@ -140,14 +140,19 @@ export function useMoveNote(
       return moveNote(vault, payload);
     },
     onSuccess: (note, { from }) => {
-      queryClient.removeQueries({ queryKey: ['note', vault, from], exact: true });
-      queryClient.setQueryData(['note', vault, note.path], note);
+      if (isCanvasPath(note.path) || isCanvasPath(from)) {
+        queryClient.removeQueries({ queryKey: ['canvas', vault, from], exact: true });
+        void queryClient.invalidateQueries({ queryKey: ['canvas', vault] });
+      } else {
+        queryClient.removeQueries({ queryKey: ['note', vault, from], exact: true });
+        queryClient.setQueryData(['note', vault, note.path], note);
+      }
       if (cachedSettings(queryClient, vault).files.updateLinks) {
         // Other notes' contents changed on disk; don't serve stale caches.
         void queryClient.invalidateQueries({ queryKey: ['note', vault] });
       }
       useBookmarkStore.getState().moveBookmark(vault, from, note.path);
-      if (activePath === from) {
+      if (activePath === from && !isCanvasPath(note.path)) {
         registerMovedNotePath(from, note.path, {
           baseHash: note.hash,
           title: noteTitleFromPath(note.path),
@@ -181,7 +186,11 @@ export function useCopyNote(vault: string) {
       throw new Error('could not find a free copy name');
     },
     onSuccess: (note) => {
-      queryClient.setQueryData(['note', vault, note.path], note);
+      if (isCanvasPath(note.path)) {
+        void queryClient.invalidateQueries({ queryKey: ['canvas', vault] });
+      } else {
+        queryClient.setQueryData(['note', vault, note.path], note);
+      }
       invalidateVaultFiles(queryClient, vault);
     },
   });
@@ -200,6 +209,7 @@ export function useDeleteNote(vault: string, onDeleted?: (path: string) => void)
       deleteNote(vault, path, mode ?? cachedSettings(queryClient, vault).files.deleteMode),
     onSuccess: (_result, { path }) => {
       queryClient.removeQueries({ queryKey: ['note', vault, path], exact: true });
+      queryClient.removeQueries({ queryKey: ['canvas', vault, path], exact: true });
       clearNoteDraft(vault, path);
       useBookmarkStore.getState().removeBookmark(vault, path);
       invalidateVaultFiles(queryClient, vault);

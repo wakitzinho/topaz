@@ -8,8 +8,8 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 use super::path_guard::{
-    ensure_inside, resolve_dir, resolve_existing_note, resolve_note_for_write, validate_relative,
-    PathError,
+    ensure_inside, is_canvas_path, resolve_dir, resolve_existing_note_or_canvas,
+    resolve_note_or_canvas_for_write, validate_relative, PathError,
 };
 
 static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -27,6 +27,7 @@ pub enum FileKind {
     Folder,
     Note,
     Attachment,
+    Canvas,
 }
 
 /// Strict MIME mapping for the image types Topaz can safely serve inline.
@@ -75,6 +76,12 @@ pub fn list_children(root: &Path, rel: &str) -> Result<Vec<FileEntry>, PathError
                 path: child_rel,
                 kind: FileKind::Note,
             });
+        } else if file_type.is_file() && is_canvas(&name) {
+            entries.push(FileEntry {
+                name,
+                path: child_rel,
+                kind: FileKind::Canvas,
+            });
         } else if file_type.is_file() && image_mime(&name).is_some() {
             entries.push(FileEntry {
                 name,
@@ -86,7 +93,7 @@ pub fn list_children(root: &Path, rel: &str) -> Result<Vec<FileEntry>, PathError
     entries.sort_by(|a, b| {
         let rank = |kind: FileKind| match kind {
             FileKind::Folder => 0,
-            FileKind::Note | FileKind::Attachment => 1,
+            FileKind::Note | FileKind::Attachment | FileKind::Canvas => 1,
         };
         rank(a.kind)
             .cmp(&rank(b.kind))
@@ -100,6 +107,13 @@ pub fn is_markdown(name: &str) -> bool {
         .extension()
         .and_then(|ext| ext.to_str())
         .is_some_and(|ext| ext.eq_ignore_ascii_case("md"))
+}
+
+pub fn is_canvas(name: &str) -> bool {
+    Path::new(name)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("canvas"))
 }
 
 pub fn content_hash(bytes: &[u8]) -> String {
@@ -217,10 +231,17 @@ pub fn create_folder(root: &Path, rel: &str) -> Result<String, PathError> {
     Ok(relative.to_string_lossy().replace('\\', "/"))
 }
 
-/// Move or rename a note atomically inside the vault.
+fn same_file_kind(from: &Path, to: &Path) -> bool {
+    is_canvas_path(from) == is_canvas_path(to)
+}
+
+/// Move or rename a note or canvas atomically inside the vault.
 pub fn move_note(root: &Path, from: &str, to: &str) -> Result<String, PathError> {
-    let (from_rel, from_canonical) = resolve_existing_note(root, from)?;
-    let (to_rel, to_target) = resolve_note_for_write(root, to)?;
+    let (from_rel, from_canonical) = resolve_existing_note_or_canvas(root, from)?;
+    let (to_rel, to_target) = resolve_note_or_canvas_for_write(root, to)?;
+    if !same_file_kind(&from_rel, &to_rel) {
+        return Err(PathError::TypeMismatch);
+    }
     if from_rel == to_rel {
         return Err(PathError::InvalidPath);
     }
@@ -233,10 +254,13 @@ pub fn move_note(root: &Path, from: &str, to: &str) -> Result<String, PathError>
     Ok(to_rel.to_string_lossy().replace('\\', "/"))
 }
 
-/// Copy a note's bytes atomically into a new target inside the vault.
+/// Copy a note or canvas's bytes atomically into a new target inside the vault.
 pub fn copy_note(root: &Path, from: &str, to: &str) -> Result<String, PathError> {
-    let (_, from_canonical) = resolve_existing_note(root, from)?;
-    let (to_rel, to_target) = resolve_note_for_write(root, to)?;
+    let (from_rel, from_canonical) = resolve_existing_note_or_canvas(root, from)?;
+    let (to_rel, to_target) = resolve_note_or_canvas_for_write(root, to)?;
+    if !same_file_kind(&from_rel, &to_rel) {
+        return Err(PathError::TypeMismatch);
+    }
     match fs::symlink_metadata(&to_target) {
         Ok(_) => return Err(PathError::AlreadyExists),
         Err(err) if err.kind() == io::ErrorKind::NotFound => {}

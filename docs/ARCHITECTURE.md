@@ -85,6 +85,16 @@ tells all open clients (the saving client skips its own echo via a client id).
   `png, jpg, jpeg, gif, webp, avif`, served with
   `X-Content-Type-Options: nosniff` and a strict content type. SVG is rejected
   (XSS risk). Uploads capped at `TOPAZ_MAX_UPLOAD_MB` (default 10).
+- Canvases are `.canvas` files stored in the vault as Obsidian-compatible
+  `{ "nodes": [...], "edges": [...] }` JSON. They are listed in the file tree
+  with kind `canvas` and are never indexed into SQLite/FTS/graph. Writes are
+  validated (JSON object with `nodes`/`edges` arrays, typed node/edge fields,
+  size capped by `TOPAZ_MAX_UPLOAD_MB`) and stored verbatim; unknown node
+  types (`group`, `link`, …) and unknown fields are preserved unchanged.
+  Creation picks the first free `Untitled.canvas`, `Untitled 2.canvas`, …
+  inside the target folder. Moving/renaming a note rewrites matching `file`
+  references in every canvas; moving/renaming/copying/deleting a canvas uses
+  the same `/notes/move`, `/notes/copy` and `/notes` delete endpoints as notes.
 - Writes: temp file in the same directory, then `rename`. Preserve mtime-based
   conflict detection via a content hash returned to the client.
 
@@ -178,6 +188,9 @@ PUT    /api/vaults/:vault/notes     { path, content, baseHash }
 POST   /api/vaults/:vault/notes     { path, content? }
 DELETE /api/vaults/:vault/notes     ?path=&mode=trash|permanent
 POST   /api/vaults/:vault/move      { from, to, updateLinks? }
+POST   /api/vaults/:vault/canvases  { path }               (folder or exact .canvas)
+GET    /api/vaults/:vault/canvases  ?path=                 (content + hash + mtime)
+PUT    /api/vaults/:vault/canvases  { path, content, baseHash }
 GET    /api/vaults/:vault/settings
 PUT    /api/vaults/:vault/settings
 POST   /api/vaults/:vault/settings/fonts        (multipart font upload)
@@ -200,8 +213,11 @@ GET    /healthz
 ```
 
 `PUT` returns `409 Conflict` with the current disk content when `baseHash`
-does not match. Events: `note:created`, `note:updated`, `note:deleted`,
-`note:moved`, `index:progress`, each with `{ vault, path, originClientId }`.
+does not match (notes and canvases share this contract). Canvas writes return
+`400` for invalid JSON shapes and leave the file untouched; `POST` returns the
+actual created path (and `409` when an exact `.canvas` path already exists).
+Events: `note:created`, `note:updated`, `note:deleted`, `note:moved`,
+`canvas:updated`, `index:progress`, each with `{ vault, path, originClientId }`.
 
 ## 7. Auth and security
 
@@ -219,8 +235,10 @@ does not match. Events: `note:created`, `note:updated`, `note:deleted`,
 ## 8. Frontend architecture
 
 - Routes: `/login`, `/`, `/v/:vaultId`, `/v/:vaultId/n/<path>`,
-  `/v/:vaultId/graph`, `/settings`. Tabs themselves persist in
-  `localStorage` per vault; the URL tracks the active note for deep links.
+  `/v/:vaultId/canvas/<path>`, `/v/:vaultId/graph`, `/settings`. Tabs
+  themselves persist in `localStorage` per vault; the URL tracks the active
+  note/canvas for deep links. Tabs have three kinds: note, canvas and graph;
+  canvas tab titles are the filename stem.
 - Server state: TanStack Query (tree, note, backlinks, graph, search, tags),
   invalidated by SSE events.
 - UI state: Zustand (tabs, sidebar widths/visibility, palette open, active
@@ -237,6 +255,27 @@ does not match. Events: `note:created`, `note:updated`, `note:deleted`,
   folders are walked recursively, and unsupported or conflicting files are
   reported in the tree instead of being stored.
 - Graph: canvas + d3-force simulation in a web worker if it ever janks.
+- Canvas: `web/src/canvas/` isolates canvas logic (mirroring the editor
+  module): `CanvasView.tsx` (viewport, layers, toolbars, autosave, spawning,
+  pan/zoom, drop/paste), `CanvasCard.tsx` (text/note/image/broken/placeholder
+  cards), `CanvasEdges.tsx` (SVG curves, arrowheads, labels, hit paths),
+  `CardToolbar.tsx` + `ColorPicker.tsx` (floating card toolbar, presets and
+  expandable HSV picker), `CanvasPicker.tsx` (note/picture picker in modal and
+  drag-anchored modes), `geometry.ts` (screen↔world transforms, bezier curve
+  math, fit view, resize/aspect math, unit-tested),
+  `spawn.ts` (card factory defaults, ids, cascade placement) and `types.ts`
+  (document model, lossless parse/serialize, per-card `fontSize` helper).
+  Cards are DOM nodes in one transformed world div
+  (so text editing, markdown previews, links, scrolling and image cards work);
+  edges are an SVG layer inside the same world div, under the cards. Server
+  state lives in TanStack Query under `['canvas', vault, path]`; UI state is
+  component state. Autosave debounces ~600ms after a structural change and
+  PUTs with `baseHash`, saving on pointer-up during drags/resizes. Viewport
+  pan/zoom (10%–200%, wheel zooms at cursor) persists per client in
+  `localStorage` keyed by vault + canvas path. Read-only card previews and
+  note cards use `NotePreview` (React-rendered markdown subset with clickable
+  wikilinks/links and resolved image embeds). Text-card editing is a plain
+  `<textarea>` (decided in prototype).
 
 ## 9. Configuration
 
@@ -290,8 +329,13 @@ default.
 - **Rust integration**: spin the Axum app against a temp vault directory via
   `tower::ServiceExt::oneshot`; cover auth, CRUD, search, backlinks, conflict
   409.
-- **Web**: Vitest for stores/utils/editor helpers; component tests for the
-  tree, palette and tabs.
+- **Web**: Vitest for stores/utils/editor helpers and canvas geometry
+  (`web/src/canvas/geometry.test.ts`); component tests for the tree, palette,
+  tabs, note preview and canvas interactions (`web/src/canvas/CanvasView.test.tsx`).
+- **Canvas backend**: integration tests cover path guards, create/get/put,
+  409 stale hashes, invalid shapes → 400, unknown-node/field round-trips,
+  rename propagation into canvases, canvas move/copy/delete, and graph
+  exclusion.
 - **E2E (later)**: Playwright: login → open note → edit → autosave → search →
   graph.
 - **CI**: fmt, clippy, tests, web lint/test/build, docker build.
@@ -309,6 +353,9 @@ Each milestone should be shippable.
 - **M3 Workspace**: tabs, command palette, quick switcher, vault switcher,
   settings modal, shortcuts.
 - **M4 Graph**: global graph tab + local graph panel.
+- **Canvas**: Obsidian-compatible `.canvas` files, sidebar creation menus,
+  canvas tabs, text/note/image cards, edges, colors, drag/paste/OS-drop
+  spawning, broken-card and unknown-node placeholders.
 - **M5 Polish**: responsive pass, conflict UI, drag-drop moves, attachments,
   empty states.
 - **M6 Packaging**: Dockerfile, compose, CI, release docs.

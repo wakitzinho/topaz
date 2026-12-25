@@ -80,6 +80,7 @@ topaz/
     └── src/
         ├── app/             # shell, routing, providers
         ├── components/      # sidebar, tree, tabs, graph, palette, settings
+        ├── canvas/          # canvas world, cards, edges, geometry, pickers
         ├── editor/          # CodeMirror setup + live-preview extensions
         ├── lib/             # api client, stores, utils
         └── styles/

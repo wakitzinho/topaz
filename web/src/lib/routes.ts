@@ -20,6 +20,32 @@ export function graphRoute(vault: string): string {
   return `/v/${encodeURIComponent(vault)}/graph`;
 }
 
+export function canvasRoute(vault: string, path: string): string {
+  return `/v/${encodeURIComponent(vault)}/canvas/${encodePathSegments(path)}`;
+}
+
+export interface ParsedCanvasPath {
+  vault: string;
+  canvasPath: string;
+}
+
+/** Parse `/v/:vault/canvas/:path` from a raw location pathname. */
+export function parseCanvasPath(pathname: string): ParsedCanvasPath | null {
+  const match = /^\/v\/([^/]+)\/canvas\/(.+)$/.exec(pathname);
+  if (!match) return null;
+  try {
+    const vault = decodeURIComponent(match[1]);
+    const canvasPath = match[2]
+      .split('/')
+      .map((segment) => decodeURIComponent(segment))
+      .join('/');
+    if (!canvasPath || !isCanvasPath(canvasPath)) return null;
+    return { vault, canvasPath };
+  } catch {
+    return null;
+  }
+}
+
 export function parseGraphPath(pathname: string): { vault: string } | null {
   const match = /^\/v\/([^/]+)\/graph\/?$/.exec(pathname);
   if (!match) return null;
@@ -90,9 +116,15 @@ export function copyPathFor(path: string, attempt: number): string {
   const slash = path.lastIndexOf('/');
   const dir = slash >= 0 ? path.slice(0, slash) : '';
   const fileName = slash >= 0 ? path.slice(slash + 1) : path;
-  const stem = fileName.toLowerCase().endsWith('.md') ? fileName.slice(0, -3) : fileName;
+  const isCanvas = fileName.toLowerCase().endsWith('.canvas');
+  const extension = isCanvas ? '.canvas' : '.md';
+  const stem = isCanvas
+    ? fileName.slice(0, -7)
+    : fileName.toLowerCase().endsWith('.md')
+      ? fileName.slice(0, -3)
+      : fileName;
   const suffix = attempt <= 1 ? '-copy' : `-copy-${attempt}`;
-  const copyName = `${stem}${suffix}.md`;
+  const copyName = `${stem}${suffix}${extension}`;
   return dir ? `${dir}/${copyName}` : copyName;
 }
 
@@ -119,8 +151,22 @@ export function noteTitleFromPath(path: string): string {
   return name.toLowerCase().endsWith('.md') ? name.slice(0, -3) : name;
 }
 
+export function isCanvasPath(path: string): boolean {
+  return path.toLowerCase().endsWith('.canvas');
+}
+
+/** Display title for a canvas tab/tree entry: the filename stem. */
+export function canvasTitleFromPath(path: string): string {
+  const name = fileName(path);
+  return isCanvasPath(name) ? name.slice(0, -7) : name;
+}
+
 export function markdownName(name: string): string {
   return name.toLowerCase().endsWith('.md') ? name : `${name}.md`;
+}
+
+export function canvasName(name: string): string {
+  return name.toLowerCase().endsWith('.canvas') ? name : `${name}.canvas`;
 }
 
 const INVALID_ENTRY_CHARS = /[<>:"|?*]/;

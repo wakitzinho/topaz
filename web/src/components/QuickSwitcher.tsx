@@ -1,10 +1,9 @@
 import { useMemo, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { FileText, Image as ImageIcon, Search } from 'lucide-react';
-import { listFiles } from '../lib/api';
+import { FileText, Image as ImageIcon, LayoutGrid, Search } from 'lucide-react';
 import { displayEntryName } from '../lib/routes';
-import type { FileEntry } from '../lib/types';
+import { collectVaultFiles } from '../lib/vaultTree';
 import { Modal } from './Modal';
 
 interface QuickSwitcherProps {
@@ -13,16 +12,11 @@ interface QuickSwitcherProps {
   onSelect: (path: string) => void;
 }
 
-async function collectNotes(vault: string, dir = '', notes: FileEntry[] = []): Promise<FileEntry[]> {
-  const response = await listFiles(vault, dir);
-  for (const entry of response.entries) {
-    if (entry.kind === 'note' || entry.kind === 'attachment') {
-      notes.push(entry);
-    } else if (entry.kind === 'folder') {
-      await collectNotes(vault, entry.path, notes);
-    }
-  }
-  return notes;
+async function collectNotes(vault: string) {
+  const files = await collectVaultFiles(vault);
+  return files.filter(
+    (entry) => entry.kind === 'note' || entry.kind === 'attachment' || entry.kind === 'canvas',
+  );
 }
 
 export function QuickSwitcher({ vault, onClose, onSelect }: QuickSwitcherProps) {
@@ -120,6 +114,8 @@ export function QuickSwitcher({ vault, onClose, onSelect }: QuickSwitcherProps) 
                 >
                   {note.kind === 'attachment' ? (
                     <ImageIcon size={15} aria-hidden="true" className="flex-none text-muted" />
+                  ) : note.kind === 'canvas' ? (
+                    <LayoutGrid size={15} aria-hidden="true" className="flex-none text-muted" />
                   ) : (
                     <FileText size={15} aria-hidden="true" className="flex-none text-muted" />
                   )}

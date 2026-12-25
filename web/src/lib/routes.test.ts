@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
+  canvasName,
+  canvasRoute,
+  canvasTitleFromPath,
   copyPathFor,
   displayEntryName,
   graphRoute,
+  isCanvasPath,
   noteRoute,
+  parseCanvasPath,
   parseGraphPath,
   parseWorkspacePath,
   untitledPath,
@@ -49,6 +54,23 @@ describe('route helpers', () => {
     expect(parseGraphPath('/v/main/n/graph')).toBeNull();
     expect(parseGraphPath('/v/%E0%A4%A/graph')).toBeNull();
   });
+
+  it('builds and parses canvas routes', () => {
+    const route = canvasRoute('my vault', 'boards/my board #1.canvas');
+    expect(route).toBe('/v/my%20vault/canvas/boards/my%20board%20%231.canvas');
+    expect(parseCanvasPath(route)).toEqual({
+      vault: 'my vault',
+      canvasPath: 'boards/my board #1.canvas',
+    });
+    expect(parseCanvasPath('/v/main/canvas/board.canvas')).toEqual({
+      vault: 'main',
+      canvasPath: 'board.canvas',
+    });
+    expect(parseCanvasPath('/v/main/canvas/note.md')).toBeNull();
+    expect(parseCanvasPath('/v/main/canvas/')).toBeNull();
+    expect(parseCanvasPath('/v/main/n/board.canvas')).toBeNull();
+    expect(parseCanvasPath('/v/main/canvas/%E0%A4%A.canvas')).toBeNull();
+  });
 });
 
 describe('note naming helpers', () => {
@@ -62,6 +84,18 @@ describe('note naming helpers', () => {
     expect(copyPathFor('note.md', 1)).toBe('note-copy.md');
     expect(copyPathFor('docs/note.md', 1)).toBe('docs/note-copy.md');
     expect(copyPathFor('docs/note.md', 3)).toBe('docs/note-copy-3.md');
+    expect(copyPathFor('docs/Board.canvas', 1)).toBe('docs/Board-copy.canvas');
+    expect(copyPathFor('Board.canvas', 2)).toBe('Board-copy-2.canvas');
+  });
+
+  it('recognises canvas paths and titles', () => {
+    expect(isCanvasPath('Board.canvas')).toBe(true);
+    expect(isCanvasPath('BOARD.CANVAS')).toBe(true);
+    expect(isCanvasPath('Board.md')).toBe(false);
+    expect(canvasTitleFromPath('docs/My Board.canvas')).toBe('My Board');
+    expect(canvasTitleFromPath('docs/note.md')).toBe('note.md');
+    expect(canvasName('My Board')).toBe('My Board.canvas');
+    expect(canvasName('My Board.canvas')).toBe('My Board.canvas');
   });
 
   it('generates untitled names', () => {

@@ -3,6 +3,7 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde::Serialize;
 
+use crate::canvas::CanvasError;
 use crate::vault::create::VaultCreateError;
 use crate::vault::path_guard::PathError;
 
@@ -91,6 +92,17 @@ impl From<PathError> for ApiError {
             }
             PathError::Io(io_err) => ApiError::Internal(anyhow::Error::new(io_err)),
             other => ApiError::BadRequest(other.to_string()),
+        }
+    }
+}
+
+impl From<CanvasError> for ApiError {
+    fn from(err: CanvasError) -> Self {
+        match err {
+            CanvasError::Invalid(message) => ApiError::BadRequest(message),
+            CanvasError::TooLarge => ApiError::PayloadTooLarge,
+            CanvasError::Path(path_err) => path_err.into(),
+            CanvasError::Io(io_err) => io_err.into(),
         }
     }
 }

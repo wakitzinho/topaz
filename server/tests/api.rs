@@ -2030,3 +2030,679 @@ async fn inline_title_off_skips_forced_heading() {
     assert_eq!(status, StatusCode::OK, "body: {body}");
     assert_eq!(body["content"], "");
 }
+
+#[tokio::test]
+async fn canvas_crud_conflicts_and_validation() {
+    let app = fixture();
+    let cookie = login(&app.router).await;
+
+    // Create at the vault root; collisions pick Untitled 2.canvas, ...
+    let (status, _, created) = send(
+        &app.router,
+        with_cookie(
+            json_request(
+                Method::POST,
+                "/api/vaults/main/canvases",
+                Some(json!({ "path": "" })),
+            ),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "body: {created}");
+    assert_eq!(created["path"], "Untitled.canvas");
+    assert_eq!(
+        created["content"],
+        "{\n  \"nodes\": [],\n  \"edges\": []\n}\n"
+    );
+    assert_eq!(created["hash"].as_str().unwrap().len(), 64);
+    assert!(created["mtime"].is_number());
+    assert_eq!(
+        fs::read_to_string(app.vault_root().join("Untitled.canvas")).unwrap(),
+        "{\n  \"nodes\": [],\n  \"edges\": []\n}\n"
+    );
+
+    let (status, _, second) = send(
+        &app.router,
+        with_cookie(
+            json_request(
+                Method::POST,
+                "/api/vaults/main/canvases",
+                Some(json!({ "path": "" })),
+            ),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(second["path"], "Untitled 2.canvas");
+
+    // Creation inside a folder, and exact path conflicts.
+    fs::create_dir_all(app.vault_root().join("boards")).unwrap();
+    let (status, _, folder_canvas) = send(
+        &app.router,
+        with_cookie(
+            json_request(
+                Method::POST,
+                "/api/vaults/main/canvases",
+                Some(json!({ "path": "boards" })),
+            ),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(folder_canvas["path"], "boards/Untitled.canvas");
+
+    let (status, _, exact) = send(
+        &app.router,
+        with_cookie(
+            json_request(
+                Method::POST,
+                "/api/vaults/main/canvases",
+                Some(json!({ "path": "boards/plan.canvas" })),
+            ),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(exact["path"], "boards/plan.canvas");
+    let (status, _, _) = send(
+        &app.router,
+        with_cookie(
+            json_request(
+                Method::POST,
+                "/api/vaults/main/canvases",
+                Some(json!({ "path": "boards/plan.canvas" })),
+            ),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+
+    // GET returns raw JSON + hash + mtime.
+    let (status, _, loaded) = send(
+        &app.router,
+        with_cookie(
+            Request::builder()
+                .uri("/api/vaults/main/canvases?path=Untitled.canvas")
+                .body(Body::empty())
+                .unwrap(),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let first_hash = loaded["hash"].as_str().unwrap().to_string();
+    assert_eq!(
+        loaded["content"],
+        "{\n  \"nodes\": [],\n  \"edges\": []\n}\n"
+    );
+
+    // Missing canvas is 404, bad paths are 400.
+    let (status, _, _) = send(
+        &app.router,
+        with_cookie(
+            Request::builder()
+                .uri("/api/vaults/main/canvases?path=missing.canvas")
+                .body(Body::empty())
+                .unwrap(),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    for bad in [
+        "../escape.canvas",
+        "/etc/passwd.canvas",
+        "note.md",
+        "a\\b.canvas",
+    ] {
+        let uri = format!("/api/vaults/main/canvases?path={}", url_fragment(bad));
+        let (status, _, _) = send(
+            &app.router,
+            with_cookie(
+                Request::builder().uri(uri).body(Body::empty()).unwrap(),
+                &cookie,
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "bad canvas path: {bad}");
+    }
+
+    // PUT with matching base hash writes the exact content.
+    let content = "{\n  \"nodes\": [\n    {\n      \"id\": \"a1b2\",\n      \"type\": \"text\",\n      \"x\": 10,\n      \"y\": 20,\n      \"width\": 200,\n      \"height\": 100,\n      \"text\": \"hello\"\n    }\n  ],\n  \"edges\": []\n}\n";
+    let (status, _, saved) = send(
+        &app.router,
+        with_cookie(
+            json_request(
+                Method::PUT,
+                "/api/vaults/main/canvases",
+                Some(json!({
+                    "path": "Untitled.canvas",
+                    "content": content,
+                    "baseHash": first_hash,
+                })),
+            ),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "body: {saved}");
+    assert_eq!(saved["content"], content);
+    let second_hash = saved["hash"].as_str().unwrap().to_string();
+    assert_ne!(first_hash, second_hash);
+    assert_eq!(
+        fs::read_to_string(app.vault_root().join("Untitled.canvas")).unwrap(),
+        content
+    );
+
+    // Stale base hash conflicts and returns the current disk content.
+    let (status, _, conflict) = send(
+        &app.router,
+        with_cookie(
+            json_request(
+                Method::PUT,
+                "/api/vaults/main/canvases",
+                Some(json!({
+                    "path": "Untitled.canvas",
+                    "content": "{\"nodes\":[],\"edges\":[]}",
+                    "baseHash": first_hash,
+                })),
+            ),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(conflict["current"]["content"], content);
+    assert_eq!(conflict["current"]["hash"], second_hash);
+    assert_eq!(
+        fs::read_to_string(app.vault_root().join("Untitled.canvas")).unwrap(),
+        content
+    );
+
+    // Invalid JSON and invalid shapes are rejected with 400 and leave the file untouched.
+    for bad_content in [
+        "not json",
+        "{ \"nodes\": [], \"edges\": {} }",
+        "{ \"nodes\": [ { \"id\": \"x\", \"type\": \"text\", \"x\": \"left\", \"y\": 0, \"width\": 10, \"height\": 10, \"text\": \"\" } ], \"edges\": [] }",
+    ] {
+        let (status, _, body) = send(
+            &app.router,
+            with_cookie(
+                json_request(
+                    Method::PUT,
+                    "/api/vaults/main/canvases",
+                    Some(json!({
+                        "path": "Untitled.canvas",
+                        "content": bad_content,
+                        "baseHash": second_hash,
+                    })),
+                ),
+                &cookie,
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "bad content: {bad_content}");
+        assert!(body["error"].is_string());
+    }
+    assert_eq!(
+        fs::read_to_string(app.vault_root().join("Untitled.canvas")).unwrap(),
+        content
+    );
+    let (status, _, _) = send(
+        &app.router,
+        with_cookie(
+            json_request(
+                Method::PUT,
+                "/api/vaults/main/canvases",
+                Some(json!({
+                    "path": "Untitled.md",
+                    "content": "{\"nodes\":[],\"edges\":[]}",
+                    "baseHash": null,
+                })),
+            ),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // Creating via PUT with no base hash works, stale non-null hash conflicts.
+    let (status, _, created_by_put) = send(
+        &app.router,
+        with_cookie(
+            json_request(
+                Method::PUT,
+                "/api/vaults/main/canvases",
+                Some(json!({
+                    "path": "fresh.canvas",
+                    "content": "{\"nodes\":[],\"edges\":[]}",
+                    "baseHash": null,
+                })),
+            ),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(created_by_put["path"], "fresh.canvas");
+    let (status, _, _) = send(
+        &app.router,
+        with_cookie(
+            json_request(
+                Method::PUT,
+                "/api/vaults/main/canvases",
+                Some(json!({
+                    "path": "fresh.canvas",
+                    "content": "{\"nodes\":[],\"edges\":[]}",
+                    "baseHash": null,
+                })),
+            ),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+
+    #[cfg(unix)]
+    {
+        let outside = tempfile::tempdir().unwrap();
+        let secret = outside.path().join("secret.canvas");
+        fs::write(&secret, "{\"nodes\":[],\"edges\":[]}").unwrap();
+        std::os::unix::fs::symlink(&secret, app.vault_root().join("escape.canvas")).unwrap();
+        let (status, _, _) = send(
+            &app.router,
+            with_cookie(
+                Request::builder()
+                    .uri("/api/vaults/main/canvases?path=escape.canvas")
+                    .body(Body::empty())
+                    .unwrap(),
+                &cookie,
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let (status, _, _) = send(
+            &app.router,
+            with_cookie(
+                json_request(
+                    Method::PUT,
+                    "/api/vaults/main/canvases",
+                    Some(json!({
+                        "path": "escape.canvas",
+                        "content": "{\"nodes\":[],\"edges\":[]}",
+                        "baseHash": null,
+                    })),
+                ),
+                &cookie,
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(
+            fs::read_to_string(&secret).unwrap(),
+            "{\"nodes\":[],\"edges\":[]}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn canvas_unknown_nodes_and_fields_round_trip() {
+    let app = fixture();
+    let original = r##"{
+  "nodes": [
+    {
+      "id": "text1",
+      "type": "text",
+      "x": 100,
+      "y": 80,
+      "width": 260,
+      "height": 120,
+      "color": "3",
+      "text": "hello **world**"
+    },
+    {
+      "id": "file1",
+      "type": "file",
+      "x": 500,
+      "y": 80,
+      "width": 320,
+      "height": 240,
+      "color": "#5b82a6",
+      "file": "Projects/Plan.md",
+      "subpath": "#Goals"
+    },
+    {
+      "id": "group1",
+      "type": "group",
+      "x": 40,
+      "y": 40,
+      "width": 800,
+      "height": 500,
+      "label": "Group label",
+      "color": "4",
+      "customField": { "nested": [1, 2, 3] }
+    },
+    {
+      "id": "link1",
+      "type": "link",
+      "x": 0,
+      "y": 0,
+      "width": 200,
+      "height": 100,
+      "url": "https://example.com"
+    }
+  ],
+  "edges": [
+    {
+      "id": "edge1",
+      "fromNode": "text1",
+      "toNode": "file1",
+      "fromSide": "right",
+      "toSide": "left",
+      "color": "3",
+      "label": "leads to",
+      "foreignEdgeField": true
+    }
+  ],
+  "metadata": { "obsidianVersion": "1.6.0" }
+}
+"##;
+    fs::write(app.vault_root().join("obsidian.canvas"), original).unwrap();
+    let cookie = login(&app.router).await;
+
+    let (status, _, loaded) = send(
+        &app.router,
+        with_cookie(
+            Request::builder()
+                .uri("/api/vaults/main/canvases?path=obsidian.canvas")
+                .body(Body::empty())
+                .unwrap(),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(loaded["content"], original);
+    let hash = loaded["hash"].as_str().unwrap().to_string();
+
+    // No-op save must keep bytes untouched (unknown node types + unknown fields).
+    let (status, _, saved) = send(
+        &app.router,
+        with_cookie(
+            json_request(
+                Method::PUT,
+                "/api/vaults/main/canvases",
+                Some(json!({
+                    "path": "obsidian.canvas",
+                    "content": loaded["content"],
+                    "baseHash": hash,
+                })),
+            ),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "body: {saved}");
+    assert_eq!(
+        fs::read_to_string(app.vault_root().join("obsidian.canvas")).unwrap(),
+        original
+    );
+
+    let parsed: Value = serde_json::from_str(loaded["content"].as_str().unwrap()).unwrap();
+    assert_eq!(parsed["nodes"][2]["type"], "group");
+    assert_eq!(
+        parsed["nodes"][2]["customField"]["nested"],
+        json!([1, 2, 3])
+    );
+    assert_eq!(parsed["edges"][0]["foreignEdgeField"], true);
+    assert_eq!(parsed["metadata"]["obsidianVersion"], "1.6.0");
+}
+
+#[tokio::test]
+async fn canvas_move_delete_copy_and_rename_propagation() {
+    let app = fixture();
+    app.write_note("notes/Target.md", "# Target\n");
+    let original = r##"{
+  "nodes": [
+    {
+      "id": "n1",
+      "type": "file",
+      "x": 10,
+      "y": 20,
+      "width": 300,
+      "height": 200,
+      "file": "notes/Target.md"
+    },
+    {
+      "id": "n2",
+      "type": "text",
+      "x": 400,
+      "y": 20,
+      "width": 200,
+      "height": 100,
+      "text": "see [[Target]]",
+      "extra": "kept"
+    },
+    {
+      "id": "g1",
+      "type": "group",
+      "x": 0,
+      "y": 0,
+      "width": 700,
+      "height": 300,
+      "label": "Group"
+    }
+  ],
+  "edges": [
+    { "id": "e1", "fromNode": "n1", "toNode": "n2", "fromSide": "right", "toSide": "left" }
+  ]
+}
+"##;
+    fs::create_dir_all(app.vault_root().join("boards")).unwrap();
+    fs::write(app.vault_root().join("boards/Board.canvas"), original).unwrap();
+    let cookie = login(&app.router).await;
+
+    // Moving the note rewrites the canvas file reference, preserving unknown fields.
+    let (status, _, moved) = send(
+        &app.router,
+        with_cookie(
+            json_request(
+                Method::POST,
+                "/api/vaults/main/notes/move",
+                Some(json!({
+                    "path": "notes/Target.md",
+                    "targetPath": "archive/Moved.md",
+                    "updateLinks": true,
+                })),
+            ),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "body: {moved}");
+    assert_eq!(moved["path"], "archive/Moved.md");
+
+    let on_disk: Value = serde_json::from_str(
+        &fs::read_to_string(app.vault_root().join("boards/Board.canvas")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(on_disk["nodes"][0]["file"], "archive/Moved.md");
+    assert_eq!(on_disk["nodes"][1]["extra"], "kept");
+    assert_eq!(on_disk["nodes"][2]["type"], "group");
+    assert_eq!(on_disk["edges"][0]["fromNode"], "n1");
+
+    // Renaming/moving a canvas through the notes move endpoint works and returns JSON.
+    let (status, _, moved_canvas) = send(
+        &app.router,
+        with_cookie(
+            json_request(
+                Method::POST,
+                "/api/vaults/main/notes/move",
+                Some(json!({
+                    "path": "boards/Board.canvas",
+                    "targetPath": "boards/Renamed.canvas",
+                })),
+            ),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "body: {moved_canvas}");
+    assert_eq!(moved_canvas["path"], "boards/Renamed.canvas");
+    assert_eq!(moved_canvas["title"], "Renamed");
+    assert!(!app.vault_root().join("boards/Board.canvas").exists());
+    assert!(app.vault_root().join("boards/Renamed.canvas").is_file());
+
+    // A move that changes the file kind is rejected.
+    for (from, to) in [
+        ("boards/Renamed.canvas", "boards/Renamed.md"),
+        ("archive/Moved.md", "archive/Moved.canvas"),
+    ] {
+        let (status, _, _) = send(
+            &app.router,
+            with_cookie(
+                json_request(
+                    Method::POST,
+                    "/api/vaults/main/notes/move",
+                    Some(json!({ "path": from, "targetPath": to })),
+                ),
+                &cookie,
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "move {from} -> {to}");
+    }
+
+    // Copy a canvas.
+    let (status, _, copied) = send(
+        &app.router,
+        with_cookie(
+            json_request(
+                Method::POST,
+                "/api/vaults/main/notes/copy",
+                Some(json!({
+                    "path": "boards/Renamed.canvas",
+                    "targetPath": "boards/Copy.canvas",
+                })),
+            ),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "body: {copied}");
+    assert_eq!(copied["path"], "boards/Copy.canvas");
+    assert!(app.vault_root().join("boards/Copy.canvas").is_file());
+    assert!(app.vault_root().join("boards/Renamed.canvas").is_file());
+
+    // Delete a canvas to trash.
+    let (status, _, _) = send(
+        &app.router,
+        with_cookie(
+            json_request(
+                Method::DELETE,
+                "/api/vaults/main/notes?path=boards%2FCopy.canvas&mode=trash",
+                None,
+            ),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert!(!app.vault_root().join("boards/Copy.canvas").exists());
+    assert!(app
+        .vault_root()
+        .join(".topaz/trash/boards/Copy.canvas")
+        .is_file());
+
+    // And permanently.
+    let (status, _, _) = send(
+        &app.router,
+        with_cookie(
+            json_request(
+                Method::DELETE,
+                "/api/vaults/main/notes?path=boards%2FRenamed.canvas",
+                None,
+            ),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert!(!app.vault_root().join("boards/Renamed.canvas").exists());
+}
+
+#[tokio::test]
+async fn canvas_files_listed_and_excluded_from_graph() {
+    let app = fixture();
+    app.write_note("Note.md", "# Note\n");
+    fs::write(
+        app.vault_root().join("board.canvas"),
+        r##"{
+  "nodes": [
+    { "id": "t1", "type": "text", "x": 0, "y": 0, "width": 200, "height": 100, "text": "[[Note]] #canvastag" }
+  ],
+  "edges": []
+}
+"##,
+    )
+    .unwrap();
+    let cookie = login(&app.router).await;
+
+    let (status, _, files) = send(
+        &app.router,
+        with_cookie(
+            Request::builder()
+                .uri("/api/vaults/main/files")
+                .body(Body::empty())
+                .unwrap(),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let entries = files["entries"].as_array().unwrap();
+    let canvas_entry = entries
+        .iter()
+        .find(|entry| entry["path"] == "board.canvas")
+        .expect("canvas entry in tree");
+    assert_eq!(canvas_entry["kind"], "canvas");
+    assert_eq!(canvas_entry["name"], "board.canvas");
+
+    // Canvas content never enters the graph (no extra tag/link nodes).
+    let (status, _, graph) = send(
+        &app.router,
+        with_cookie(
+            Request::builder()
+                .uri("/api/vaults/main/graph")
+                .body(Body::empty())
+                .unwrap(),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let nodes = graph["nodes"].as_array().unwrap();
+    assert_eq!(nodes.len(), 1);
+    assert_eq!(nodes[0]["id"], "Note.md");
+    assert_eq!(graph["links"].as_array().unwrap().len(), 0);
+    assert!(nodes
+        .iter()
+        .all(|node| !node["id"].as_str().unwrap().contains("canvas")));
+    assert!(nodes.iter().all(|node| node["label"] != "#canvastag"));
+
+    // Canvases require authentication like every other vault endpoint.
+    let (status, _, _) = send(
+        &app.router,
+        Request::builder()
+            .uri("/api/vaults/main/canvases?path=board.canvas")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}

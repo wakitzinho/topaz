@@ -1,4 +1,4 @@
-export type FileKind = 'folder' | 'note' | 'attachment';
+export type FileKind = 'folder' | 'note' | 'attachment' | 'canvas';
 
 export interface Vault {
   name: string;
@@ -42,4 +42,17 @@ export interface FolderResponse {
 
 export interface AttachmentResponse {
   path: string;
+}
+
+/** Raw `.canvas` file plus its content hash and mtime. */
+export interface CanvasResponse {
+  path: string;
+  content: string;
+  hash: string;
+  mtime: number;
+}
+
+export interface CanvasConflictPayload {
+  error?: string;
+  current?: CanvasResponse | null;
 }

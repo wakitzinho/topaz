@@ -7,12 +7,15 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde::{Deserialize, Serialize};
 
+use crate::canvas::{read_canvas, rewrite_canvas_file_refs};
 use crate::error::ApiError;
 use crate::links::{collect_note_paths, rewrite_wikilinks};
 use crate::markdown::{extract_title, normalize_note_heading};
 use crate::settings::read_settings;
-use crate::vault::fs::{atomic_write, content_hash, copy_note, move_note, mtime_millis};
-use crate::vault::path_guard::{resolve_existing_note, resolve_note_for_write, PathError};
+use crate::vault::fs::{atomic_write, content_hash, copy_note, is_canvas, move_note, mtime_millis};
+use crate::vault::path_guard::{
+    resolve_existing_note, resolve_existing_note_or_canvas, resolve_note_for_write, PathError,
+};
 use crate::AppState;
 
 #[derive(Debug, Clone, Serialize)]
@@ -292,7 +295,7 @@ pub async fn delete_note(
         return Err(ApiError::BadRequest("cannot delete topaz metadata".into()));
     }
     tokio::task::spawn_blocking(move || -> Result<(), ApiError> {
-        let (relative, canonical) = resolve_existing_note(&vault.root, &path)?;
+        let (relative, canonical) = resolve_existing_note_or_canvas(&vault.root, &path)?;
         if mode == "trash" {
             move_to_trash(&vault.root, &relative, &canonical)?;
         } else {
@@ -365,6 +368,17 @@ pub async fn move_note_handler(
     }
     let update_links = payload.update_links.unwrap_or(false);
     let note = tokio::task::spawn_blocking(move || -> Result<NoteResponse, ApiError> {
+        if is_canvas(&payload.path) {
+            let moved_to = move_note(&vault.root, &payload.path, &payload.target_path)?;
+            let canvas = read_canvas(&vault.root, &moved_to)?;
+            return Ok(NoteResponse {
+                title: title_for_path(&canvas.path),
+                path: canvas.path,
+                content: canvas.content,
+                hash: canvas.hash,
+                mtime: canvas.mtime,
+            });
+        }
         let paths_before_move = if update_links {
             collect_note_paths(&vault.root)
         } else {
@@ -383,6 +397,11 @@ pub async fn move_note_handler(
         if update_links {
             rewrite_wikilinks(&vault.root, &payload.path, &moved_to, &paths_before_move);
         }
+        // Keep note/image cards in canvases pointing at the moved file.
+        let rewritten = rewrite_canvas_file_refs(&vault.root, &payload.path, &moved_to);
+        if rewritten > 0 {
+            tracing::info!(from = %payload.path, to = %moved_to, files = rewritten, "updated canvas file references");
+        }
         note_from_disk(&vault.root, &moved_to)?.ok_or(ApiError::NotFound)
     })
     .await
@@ -398,6 +417,16 @@ pub async fn copy_note_handler(
     let vault = state.find_vault(&vault_name).ok_or(ApiError::NotFound)?;
     let note = tokio::task::spawn_blocking(move || -> Result<NoteResponse, ApiError> {
         let copied_to = copy_note(&vault.root, &payload.path, &payload.target_path)?;
+        if is_canvas(&copied_to) {
+            let canvas = read_canvas(&vault.root, &copied_to)?;
+            return Ok(NoteResponse {
+                title: title_for_path(&canvas.path),
+                path: canvas.path,
+                content: canvas.content,
+                hash: canvas.hash,
+                mtime: canvas.mtime,
+            });
+        }
         if inline_title_enabled(&vault.root) {
             write_normalized_heading(&vault.root, &copied_to, None)?;
         }

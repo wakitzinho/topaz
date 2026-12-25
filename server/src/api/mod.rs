@@ -1,4 +1,5 @@
 pub mod attachments;
+pub mod canvases;
 pub mod graph;
 pub mod notes;
 pub mod settings;
@@ -63,6 +64,13 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/vaults/{vault}/notes/move", post(notes::move_note_handler))
         .route("/vaults/{vault}/notes/copy", post(notes::copy_note_handler))
+        .route(
+            "/vaults/{vault}/canvases",
+            get(canvases::get_canvas)
+                .post(canvases::create_canvas_handler)
+                .put(canvases::put_canvas)
+                .layer(DefaultBodyLimit::max(import_limit)),
+        )
         .route(
             "/vaults/{vault}/notes",
             get(notes::get_note)

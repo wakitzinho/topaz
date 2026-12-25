@@ -5,6 +5,7 @@ import type { CustomFont, DeleteMode, VaultSettings } from './settings';
 export type { CustomFont, DeleteMode, VaultSettings } from './settings';
 import type {
   AttachmentResponse,
+  CanvasResponse,
   ConflictPayload,
   FilesResponse,
   FolderResponse,
@@ -241,6 +242,32 @@ export function uploadAttachment(
   });
 }
 
+function canvasQuery(vault: string, path: string): string {
+  return `/api/vaults/${encodeURIComponent(vault)}/canvases?${new URLSearchParams({ path }).toString()}`;
+}
+
+export function getCanvas(vault: string, path: string): Promise<CanvasResponse> {
+  return request<CanvasResponse>(canvasQuery(vault, path));
+}
+
+/** Create an empty canvas. `path` is a folder (empty = vault root) or an exact `.canvas` path. */
+export function createCanvas(vault: string, path = ''): Promise<CanvasResponse> {
+  return request<CanvasResponse>(`/api/vaults/${encodeURIComponent(vault)}/canvases`, {
+    method: 'POST',
+    body: { path },
+  });
+}
+
+export function putCanvas(
+  vault: string,
+  payload: { path: string; content: string; baseHash: string | null },
+): Promise<CanvasResponse> {
+  return request<CanvasResponse>(`/api/vaults/${encodeURIComponent(vault)}/canvases`, {
+    method: 'PUT',
+    body: payload,
+  });
+}
+
 export function getGraph(vault: string): Promise<GraphData> {
   return request<GraphData>(`/api/vaults/${encodeURIComponent(vault)}/graph`);
 }
@@ -270,6 +297,16 @@ export function conflictFromError(error: unknown): ConflictPayload | null {
     return {};
   }
   return null;
+}
+
+/** Canvas-shaped conflict payloads share the notes 409 contract. */
+export function canvasConflictFromError(
+  error: unknown,
+): { current: CanvasResponse | null } | null {
+  const payload = conflictFromError(error);
+  if (!payload) return null;
+  const current = payload.current as CanvasResponse | null | undefined;
+  return { current: current ?? null };
 }
 
 export function fileOperationErrorMessage(error: unknown, fallback: string): string {

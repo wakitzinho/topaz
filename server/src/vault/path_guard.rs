@@ -17,6 +17,10 @@ pub enum PathError {
     OutsideVault,
     #[error("note paths must end with .md")]
     NotMarkdown,
+    #[error("canvas paths must end with .canvas")]
+    NotCanvas,
+    #[error("cannot change a note into a canvas or vice versa")]
+    TypeMismatch,
     #[error("target is not a directory")]
     NotDirectory,
     #[error("target is a directory")]
@@ -73,6 +77,31 @@ pub fn ensure_markdown(rel: &Path) -> Result<(), PathError> {
     Ok(())
 }
 
+pub fn ensure_canvas(rel: &Path) -> Result<(), PathError> {
+    let is_canvas = rel
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("canvas"));
+    if !is_canvas {
+        return Err(PathError::NotCanvas);
+    }
+    Ok(())
+}
+
+/// Whether a path carries either extension accepted by the generic file
+/// operations (move / copy / delete): markdown notes and canvases.
+pub fn ensure_note_or_canvas(rel: &Path) -> Result<(), PathError> {
+    if ensure_markdown(rel).is_ok() || ensure_canvas(rel).is_ok() {
+        Ok(())
+    } else {
+        Err(PathError::NotMarkdown)
+    }
+}
+
+pub fn is_canvas_path(rel: &Path) -> bool {
+    ensure_canvas(rel).is_ok()
+}
+
 pub(super) fn ensure_inside(canonical_root: &Path, candidate: &Path) -> Result<PathBuf, PathError> {
     let canonical = fs::canonicalize(candidate)?;
     if !canonical.starts_with(canonical_root) {
@@ -118,6 +147,23 @@ fn resolve_existing(root: &Path, relative: &Path) -> Result<(PathBuf, PathBuf), 
 pub fn resolve_existing_note(root: &Path, rel: &str) -> Result<(PathBuf, PathBuf), PathError> {
     let relative = validate_relative(rel)?;
     ensure_markdown(&relative)?;
+    resolve_existing(root, &relative)
+}
+
+/// Resolve an existing `.canvas` file, following symlinks only inside the vault.
+pub fn resolve_existing_canvas(root: &Path, rel: &str) -> Result<(PathBuf, PathBuf), PathError> {
+    let relative = validate_relative(rel)?;
+    ensure_canvas(&relative)?;
+    resolve_existing(root, &relative)
+}
+
+/// Resolve an existing markdown note or `.canvas` file (for move/copy/delete).
+pub fn resolve_existing_note_or_canvas(
+    root: &Path,
+    rel: &str,
+) -> Result<(PathBuf, PathBuf), PathError> {
+    let relative = validate_relative(rel)?;
+    ensure_note_or_canvas(&relative)?;
     resolve_existing(root, &relative)
 }
 
@@ -182,5 +228,22 @@ pub fn resolve_file_for_write(root: &Path, rel: &str) -> Result<(PathBuf, PathBu
 pub fn resolve_note_for_write(root: &Path, rel: &str) -> Result<(PathBuf, PathBuf), PathError> {
     let relative = validate_relative(rel)?;
     ensure_markdown(&relative)?;
+    resolve_file_for_write(root, &relative.to_string_lossy())
+}
+
+/// Resolve a `.canvas` path for writing.
+pub fn resolve_canvas_for_write(root: &Path, rel: &str) -> Result<(PathBuf, PathBuf), PathError> {
+    let relative = validate_relative(rel)?;
+    ensure_canvas(&relative)?;
+    resolve_file_for_write(root, &relative.to_string_lossy())
+}
+
+/// Resolve a note or canvas path for writing (for move/copy operations).
+pub fn resolve_note_or_canvas_for_write(
+    root: &Path,
+    rel: &str,
+) -> Result<(PathBuf, PathBuf), PathError> {
+    let relative = validate_relative(rel)?;
+    ensure_note_or_canvas(&relative)?;
     resolve_file_for_write(root, &relative.to_string_lossy())
 }

@@ -5,7 +5,10 @@ import { Folder, FolderOpen, X } from 'lucide-react';
 import { createFolder, fileOperationErrorMessage } from '../lib/api';
 import { invalidateVaultFiles } from '../lib/hooks';
 import {
+  canvasName,
+  canvasTitleFromPath,
   fileName,
+  isCanvasPath,
   joinVaultPath,
   markdownName,
   noteTitleFromPath,
@@ -46,7 +49,10 @@ interface RenameDialogProps {
 }
 
 export function RenameDialog({ path, onMove, onClose }: RenameDialogProps) {
-  const [name, setName] = useState(() => noteTitleFromPath(path));
+  const canvas = isCanvasPath(path);
+  const [name, setName] = useState(() =>
+    canvas ? canvasTitleFromPath(path) : noteTitleFromPath(path),
+  );
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -54,12 +60,12 @@ export function RenameDialog({ path, onMove, onClose }: RenameDialogProps) {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const validation = validateEntryName(name);
+    const validation = validateEntryName(canvas ? name.trim().replace(/\.canvas$/i, '') : name);
     if (validation) {
       setError(validation);
       return;
     }
-    const nextName = markdownName(name.trim());
+    const nextName = canvas ? canvasName(name.trim()) : markdownName(name.trim());
     if (nextName === fileName(path)) {
       setError('name is unchanged');
       return;
@@ -90,7 +96,7 @@ export function RenameDialog({ path, onMove, onClose }: RenameDialogProps) {
           disabled={submitting}
         />
         <h2 id="rename-file-title" className="pr-8 text-[15px] font-semibold text-primary">
-          Rename file
+          {canvas ? 'Rename canvas' : 'Rename file'}
         </h2>
         <p className="mt-1 text-[12px] text-secondary">
           {dir ? `In ${dir}` : 'In the vault root'}
@@ -368,10 +374,12 @@ export function DeleteNoteDialog({
 
 interface NewFolderDialogProps {
   vault: string;
+  /** Optional parent folder the new folder is created inside ('' = vault root). */
+  parent?: string;
   onClose: () => void;
 }
 
-export function NewFolderDialog({ vault, onClose }: NewFolderDialogProps) {
+export function NewFolderDialog({ vault, parent = '', onClose }: NewFolderDialogProps) {
   const queryClient = useQueryClient();
   const [value, setValue] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -384,10 +392,11 @@ export function NewFolderDialog({ vault, onClose }: NewFolderDialogProps) {
       setError(validation);
       return;
     }
+    const targetPath = joinVaultPath(parent, value.trim());
     setSubmitting(true);
     setError(null);
     try {
-      await createFolder(vault, value.trim());
+      await createFolder(vault, targetPath);
       invalidateVaultFiles(queryClient, vault);
       void queryClient.invalidateQueries({ queryKey: ['folders', vault] });
       onClose();
@@ -410,7 +419,7 @@ export function NewFolderDialog({ vault, onClose }: NewFolderDialogProps) {
           New folder
         </h2>
         <p className="mt-1 text-[12px] text-secondary">
-          Create a folder inside this vault.
+          {parent ? `Create a folder inside ${parent}.` : 'Create a folder inside this vault.'}
         </p>
         <form className="mt-5" onSubmit={handleSubmit} noValidate>
           <label
@@ -422,7 +431,7 @@ export function NewFolderDialog({ vault, onClose }: NewFolderDialogProps) {
           <input
             id="new-folder-input"
             className="topaz-input"
-            placeholder="projects"
+            placeholder={parent ? 'folder name' : 'projects'}
             value={value}
             onChange={(event) => {
               setValue(event.target.value);
@@ -439,7 +448,9 @@ export function NewFolderDialog({ vault, onClose }: NewFolderDialogProps) {
             </p>
           ) : (
             <p id="new-folder-hint" className="mt-2 text-[12px] text-muted">
-              Use / to nest folders, for example projects/2026.
+              {parent
+                ? `This folder is created inside ${parent}.`
+                : 'Use / to nest folders, for example projects/2026.'}
             </p>
           )}
           <div className="mt-5 flex justify-end gap-2">

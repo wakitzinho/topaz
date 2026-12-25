@@ -7,6 +7,7 @@ import {
   ArrowRight,
   Ellipsis,
   Home,
+  LayoutGrid,
   LogOut,
   Network,
   PanelLeft,
@@ -25,10 +26,14 @@ import { useCreateNote, useLogout, useVaultSettings } from '../lib/hooks';
 import { applySettingsToDocument, setLastOpen } from '../lib/settings';
 import {
   GRAPH_TAB,
+  canvasRoute,
+  canvasTitleFromPath,
   fileName,
   graphRoute,
+  isCanvasPath,
   noteRoute,
   noteTitleFromPath,
+  parseCanvasPath,
   parseGraphPath,
   parseWorkspacePath,
   vaultRoute,
@@ -42,6 +47,7 @@ import type { Note, Vault } from '../lib/types';
 import { AttachmentPreview } from './AttachmentPreview';
 import { EmptyState } from './EmptyState';
 import { GraphView } from './GraphView';
+import { CanvasView } from '../canvas/CanvasView';
 import { NoteEditor } from './NoteEditor';
 import { QuickSwitcher } from './QuickSwitcher';
 import { SettingsDialog } from './SettingsDialog';
@@ -82,8 +88,25 @@ function TabTitle({ vault, path }: { vault: string; path: string }) {
   return <>{title}</>;
 }
 
+function tabRoute(vault: string, tab: string): string {
+  if (tab === GRAPH_TAB) return graphRoute(vault);
+  if (isCanvasPath(tab)) return canvasRoute(vault, tab);
+  return noteRoute(vault, tab);
+}
+
 export function WorkspaceRoute() {
   const location = useLocation();
+  const canvas = parseCanvasPath(location.pathname);
+  if (canvas) {
+    return (
+      <Workspace
+        key={canvas.vault}
+        vault={canvas.vault}
+        notePath={null}
+        canvasPath={canvas.canvasPath}
+      />
+    );
+  }
   const graph = parseGraphPath(location.pathname);
   if (graph) {
     return <Workspace key={graph.vault} vault={graph.vault} notePath={null} graph />;
@@ -119,23 +142,25 @@ interface WorkspaceProps {
   vault: string;
   notePath: string | null;
   graph?: boolean;
+  canvasPath?: string | null;
 }
 
-function Workspace({ vault, notePath, graph = false }: WorkspaceProps) {
+function Workspace({ vault, notePath, graph = false, canvasPath = null }: WorkspaceProps) {
   const navigate = useNavigate();
   const location = useLocation();
   const isMobile = useIsMobile();
   const logoutMutation = useLogout();
+  const activeTabKey = graph ? GRAPH_TAB : canvasPath ?? notePath;
   const [mobileDrawer, setMobileDrawer] = useState<{
-    notePath: string | null;
+    tabKey: string | null;
     open: boolean;
-  }>({ notePath, open: false });
-  const mobileSidebarOpen = mobileDrawer.open && mobileDrawer.notePath === notePath;
+  }>({ tabKey: activeTabKey, open: false });
+  const mobileSidebarOpen = mobileDrawer.open && mobileDrawer.tabKey === activeTabKey;
   const setMobileSidebarOpen = useCallback(
     (open: boolean) => {
-      setMobileDrawer({ notePath, open });
+      setMobileDrawer({ tabKey: activeTabKey, open });
     },
-    [notePath],
+    [activeTabKey],
   );
   const leftOpen = useUiStore((state) => state.left[vault]?.open ?? true);
   const leftWidth = useUiStore((state) => state.left[vault]?.width ?? 260);
@@ -164,13 +189,14 @@ function Workspace({ vault, notePath, graph = false }: WorkspaceProps) {
   const [stats, setStats] = useState<TextStats>({ words: 0, chars: 0 });
   const [tabs, setTabs] = useState<string[]>(() => {
     if (graph) return [GRAPH_TAB];
+    if (canvasPath) return [canvasPath];
     return notePath ? [notePath] : [];
   });
 
   const visibleTabs = useMemo(() => {
-    if (!notePath || tabs.includes(notePath)) return tabs;
-    return [...tabs, notePath];
-  }, [notePath, tabs]);
+    if (!activeTabKey || tabs.includes(activeTabKey)) return tabs;
+    return [...tabs, activeTabKey];
+  }, [activeTabKey, tabs]);
 
   const tabTrackRef = useRef<HTMLDivElement>(null);
   const [tabIndicator, setTabIndicator] = useState({ left: 0, width: 0 });
@@ -205,7 +231,7 @@ function Workspace({ vault, notePath, graph = false }: WorkspaceProps) {
       observer?.disconnect();
       window.removeEventListener('resize', update);
     };
-  }, [visibleTabs, notePath, graph, tabIndicatorReady]);
+  }, [visibleTabs, activeTabKey, graph, tabIndicatorReady]);
 
   const entriesRef = useRef([{ key: location.key, path: location.pathname }]);
   const [historyIndex, setHistoryIndex] = useState(0);
@@ -282,21 +308,25 @@ function Workspace({ vault, notePath, graph = false }: WorkspaceProps) {
   const openNote = useCallback(
     (path: string, newTab = false) => {
       const focusNewTabs = settings?.files.focusNewTabs ?? true;
-      if (path === notePath) return;
+      if (path === activeTabKey) return;
       if (newTab && !focusNewTabs) {
         setTabs((current) => {
           const withActive =
-            notePath && !current.includes(notePath) ? [...current, notePath] : current;
+            activeTabKey && !current.includes(activeTabKey)
+              ? [...current, activeTabKey]
+              : current;
           return withActive.includes(path) ? withActive : [...withActive, path];
         });
         return;
       }
       setTabs((current) => {
         const withActive =
-          notePath && !current.includes(notePath) ? [...current, notePath] : current;
+          activeTabKey && !current.includes(activeTabKey)
+            ? [...current, activeTabKey]
+            : current;
         if (withActive.includes(path)) return withActive;
         if (newTab) return [...withActive, path];
-        const activeIndex = notePath ? withActive.indexOf(notePath) : -1;
+        const activeIndex = activeTabKey ? withActive.indexOf(activeTabKey) : -1;
         if (activeIndex >= 0) {
           const next = [...withActive];
           next[activeIndex] = path;
@@ -304,15 +334,15 @@ function Workspace({ vault, notePath, graph = false }: WorkspaceProps) {
         }
         return [...withActive, path];
       });
-      navigate(noteRoute(vault, path));
+      navigate(tabRoute(vault, path));
     },
-    [navigate, notePath, settings?.files.focusNewTabs, vault],
+    [activeTabKey, navigate, settings?.files.focusNewTabs, vault],
   );
 
-  const notePathRef = useRef(notePath);
+  const activeTabKeyRef = useRef(activeTabKey);
   useLayoutEffect(() => {
-    notePathRef.current = notePath;
-  }, [notePath]);
+    activeTabKeyRef.current = activeTabKey;
+  }, [activeTabKey]);
 
   const lastNotePathRef = useRef<string | null>(notePath);
   useEffect(() => {
@@ -321,7 +351,7 @@ function Workspace({ vault, notePath, graph = false }: WorkspaceProps) {
 
   const handlePathMoved = useCallback(
     (from: string, to: string) => {
-      const activePath = notePathRef.current;
+      const activePath = activeTabKeyRef.current;
       setTabs((current) => {
         const withActive =
           activePath && !current.includes(activePath) ? [...current, activePath] : current;
@@ -329,7 +359,7 @@ function Workspace({ vault, notePath, graph = false }: WorkspaceProps) {
         return mapped.filter((path, index) => mapped.indexOf(path) === index);
       });
       if (activePath === from) {
-        navigate(noteRoute(vault, to), { replace: true });
+        navigate(tabRoute(vault, to), { replace: true });
       }
     },
     [navigate, vault],
@@ -338,14 +368,16 @@ function Workspace({ vault, notePath, graph = false }: WorkspaceProps) {
   useEffect(() => {
     const title = graph
       ? 'graph'
-      : activeIsAttachment && notePath
-        ? fileName(notePath)
-        : noteQuery.data?.title;
+      : canvasPath
+        ? canvasTitleFromPath(canvasPath)
+        : activeIsAttachment && notePath
+          ? fileName(notePath)
+          : noteQuery.data?.title;
     document.title = title ? `${title} — topaz` : 'topaz';
     return () => {
       document.title = 'topaz';
     };
-  }, [activeIsAttachment, graph, notePath, noteQuery.data?.title]);
+  }, [activeIsAttachment, canvasPath, graph, notePath, noteQuery.data?.title]);
 
   useEffect(() => {
     if (vaultsQuery.isPending) return;
@@ -381,19 +413,16 @@ function Workspace({ vault, notePath, graph = false }: WorkspaceProps) {
       if (index < 0) return;
       const remaining = visibleTabs.filter((item) => item !== path);
       setTabs(remaining);
-      const activeKey = graph ? GRAPH_TAB : notePath;
-      if (path === activeKey) {
+      if (path === activeTabKey) {
         const next = remaining[index] ?? remaining[index - 1] ?? null;
-        if (next === GRAPH_TAB) {
-          navigate(graphRoute(vault));
-        } else if (next) {
-          navigate(noteRoute(vault, next));
+        if (next) {
+          navigate(tabRoute(vault, next));
         } else {
           navigate(vaultRoute(vault));
         }
       }
     },
-    [graph, navigate, notePath, vault, visibleTabs],
+    [activeTabKey, navigate, vault, visibleTabs],
   );
 
   const handlePathDeleted = useCallback(
@@ -448,12 +477,12 @@ function Workspace({ vault, notePath, graph = false }: WorkspaceProps) {
               }
             }
           }
-          navigate(previous ? noteRoute(vault, previous) : vaultRoute(vault));
+          navigate(previous ? tabRoute(vault, previous) : vaultRoute(vault));
         } else {
           setTabs((current) => {
             const withActive =
-              notePath && !current.includes(notePath)
-                ? [...current, notePath]
+              activeTabKey && !current.includes(activeTabKey)
+                ? [...current, activeTabKey]
                 : current;
             if (withActive.includes(GRAPH_TAB)) {
               return [...withActive.filter((item) => item !== GRAPH_TAB), GRAPH_TAB];
@@ -467,6 +496,7 @@ function Workspace({ vault, notePath, graph = false }: WorkspaceProps) {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
+    activeTabKey,
     createNote,
     goBack,
     goForward,
@@ -474,7 +504,6 @@ function Workspace({ vault, notePath, graph = false }: WorkspaceProps) {
     historyIndex,
     historyLength,
     navigate,
-    notePath,
     tabs,
     toggleSidebar,
     vault,
@@ -536,10 +565,12 @@ function Workspace({ vault, notePath, graph = false }: WorkspaceProps) {
 
   const activeTitle = graph
     ? 'graph'
-    : activeIsAttachment && notePath
-      ? fileName(notePath)
-      : noteQuery.data?.title ??
-        (notePath ? notePath.split('/').pop()?.replace(/\.md$/i, '') ?? notePath : null);
+    : canvasPath
+      ? canvasTitleFromPath(canvasPath)
+      : activeIsAttachment && notePath
+        ? fileName(notePath)
+        : noteQuery.data?.title ??
+          (notePath ? notePath.split('/').pop()?.replace(/\.md$/i, '') ?? notePath : null);
 
   const noteLoadError = noteQuery.error;
   const noteNotFound =
@@ -559,7 +590,7 @@ function Workspace({ vault, notePath, graph = false }: WorkspaceProps) {
         vaults={vaultList}
         open={sidebarOpen}
         width={leftWidth}
-        activePath={graph ? null : notePath}
+        activePath={graph ? null : canvasPath ?? notePath}
         onOpenNote={openNote}
         onPathMoved={handlePathMoved}
         onPathDeleted={handlePathDeleted}
@@ -634,8 +665,8 @@ function Workspace({ vault, notePath, graph = false }: WorkspaceProps) {
                 </div>
               ) : (
                 visibleTabs.map((path) => {
-                  const activeTabKey = graph ? GRAPH_TAB : notePath;
                   const selected = path === activeTabKey;
+                  const isCanvasTab = path !== GRAPH_TAB && isCanvasPath(path);
                   return (
                     <div
                       key={path}
@@ -646,22 +677,14 @@ function Workspace({ vault, notePath, graph = false }: WorkspaceProps) {
                       title={path === GRAPH_TAB ? 'graph' : path}
                       onClick={() => {
                         if (!selected) {
-                          navigate(
-                            path === GRAPH_TAB
-                              ? graphRoute(vault)
-                              : noteRoute(vault, path),
-                          );
+                          navigate(tabRoute(vault, path));
                         }
                       }}
                       onKeyDown={(event) => {
                         if (event.key === 'Enter' || event.key === ' ') {
                           event.preventDefault();
                           if (!selected) {
-                            navigate(
-                              path === GRAPH_TAB
-                                ? graphRoute(vault)
-                                : noteRoute(vault, path),
-                            );
+                            navigate(tabRoute(vault, path));
                           }
                         }
                       }}
@@ -670,6 +693,13 @@ function Workspace({ vault, notePath, graph = false }: WorkspaceProps) {
                         <>
                           <Network size={13} aria-hidden="true" className="flex-none" />
                           <span className="min-w-0 flex-1 truncate">graph</span>
+                        </>
+                      ) : isCanvasTab ? (
+                        <>
+                          <LayoutGrid size={13} aria-hidden="true" className="flex-none" />
+                          <span className="min-w-0 flex-1 truncate">
+                            {canvasTitleFromPath(path)}
+                          </span>
                         </>
                       ) : (
                         <span className="min-w-0 flex-1 truncate">
@@ -681,7 +711,9 @@ function Workspace({ vault, notePath, graph = false }: WorkspaceProps) {
                         aria-label={
                           path === GRAPH_TAB
                             ? 'close graph'
-                            : `close ${noteTitleFromPath(path)}`
+                            : isCanvasTab
+                              ? `close ${canvasTitleFromPath(path)}`
+                              : `close ${noteTitleFromPath(path)}`
                         }
                         className="topaz-tab-close"
                         onClick={(event) => {
@@ -741,6 +773,14 @@ function Workspace({ vault, notePath, graph = false }: WorkspaceProps) {
             >
               {saveStatusLabel(status)} · {formatWords(stats.words)}
             </span>
+          ) : canvasPath ? (
+            <span
+              role="status"
+              aria-live="polite"
+              className={`hidden min-w-0 truncate text-[11px] sm:inline ${statusClass}`}
+            >
+              {saveStatusLabel(status)}
+            </span>
           ) : null}
           <button
             type="button"
@@ -778,14 +818,14 @@ function Workspace({ vault, notePath, graph = false }: WorkspaceProps) {
                   <SquarePen size={15} aria-hidden="true" />
                   new note
                 </button>
-                {graph || notePath ? (
+                {activeTabKey ? (
                   <button
                     type="button"
                     role="menuitem"
                     className="topaz-menu-item"
                     onClick={() => {
                       setMenuPath(null);
-                      closeTab(graph ? GRAPH_TAB : (notePath ?? GRAPH_TAB));
+                      closeTab(activeTabKey);
                     }}
                   >
                     <X size={15} aria-hidden="true" />
@@ -838,6 +878,14 @@ function Workspace({ vault, notePath, graph = false }: WorkspaceProps) {
         <main className="relative min-h-0 flex-1 overflow-hidden bg-editor">
           {graph ? (
             <GraphView vault={vault} onOpenNote={(path) => openNote(path)} />
+          ) : canvasPath ? (
+            <CanvasView
+              key={`${vault}\u0000${canvasPath}`}
+              vault={vault}
+              path={canvasPath}
+              onOpenNote={(path) => openNote(path, true)}
+              onStatusChange={setStatus}
+            />
           ) : !notePath ? (
             <div className="flex h-full flex-col items-center justify-center px-6">
               <div className="topaz-quick-stack">

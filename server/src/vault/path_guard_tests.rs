@@ -57,6 +57,33 @@ fn requires_markdown_extension() {
 }
 
 #[test]
+fn requires_canvas_extension() {
+    let ok = allowed("board.canvas");
+    ensure_canvas(&ok).unwrap();
+    let upper = allowed("BOARD.CANVAS");
+    ensure_canvas(&upper).unwrap();
+    for bad in ["note.md", "note", "note.canvas.bak"] {
+        assert!(matches!(
+            validate_relative(bad).and_then(|path| ensure_canvas(&path)),
+            Err(PathError::NotCanvas)
+        ));
+    }
+
+    let vault = tempfile::tempdir().unwrap();
+    fs::write(vault.path().join("board.canvas"), "{}").unwrap();
+    assert!(resolve_existing_canvas(vault.path(), "board.canvas").is_ok());
+    assert!(resolve_canvas_for_write(vault.path(), "new.canvas").is_ok());
+    assert!(matches!(
+        resolve_existing_canvas(vault.path(), "board.md"),
+        Err(PathError::NotCanvas)
+    ));
+    assert!(matches!(
+        resolve_existing_canvas(vault.path(), "../escape.canvas"),
+        Err(PathError::ParentSegment)
+    ));
+}
+
+#[test]
 fn rejects_parent_traversal_when_resolving() {
     let vault = tempfile::tempdir().unwrap();
     let outside = tempfile::tempdir().unwrap();
@@ -103,4 +130,22 @@ fn rejects_symlink_escape_on_read_and_write() {
         Err(PathError::OutsideVault)
     ));
     assert!(!outside.path().join("new.md").exists());
+
+    // Canvas paths go through the same guard.
+    let secret_canvas = outside.path().join("secret.canvas");
+    fs::write(&secret_canvas, "{}").unwrap();
+    symlink(&secret_canvas, vault.path().join("escape.canvas")).unwrap();
+    assert!(matches!(
+        resolve_existing_canvas(vault.path(), "escape.canvas"),
+        Err(PathError::OutsideVault)
+    ));
+    assert!(matches!(
+        resolve_canvas_for_write(vault.path(), "escape.canvas"),
+        Err(PathError::OutsideVault)
+    ));
+    assert!(matches!(
+        resolve_canvas_for_write(vault.path(), "escape-dir/new.canvas"),
+        Err(PathError::OutsideVault)
+    ));
+    assert!(!outside.path().join("new.canvas").exists());
 }

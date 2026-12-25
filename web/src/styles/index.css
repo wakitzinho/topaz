@@ -1803,6 +1803,1205 @@
   width: 100%;
 }
 
+/* Canvas */
+.topaz-canvas-view {
+  --canvas-dot: color-mix(in srgb, var(--text-primary) 9%, transparent);
+  position: relative;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  background-color: var(--bg-editor);
+  background-image: radial-gradient(circle, var(--canvas-dot) 1px, transparent 1px);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  outline: none;
+}
+
+.topaz-canvas-view[data-panning="true"] {
+  cursor: grabbing;
+}
+
+.topaz-canvas-view[data-drop-active="true"] {
+  box-shadow: inset 0 0 0 2px var(--accent-ring);
+}
+
+.topaz-canvas-world {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  transform-origin: 0 0;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.topaz-canvas-empty {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.topaz-canvas-spawn-ghost {
+  position: absolute;
+  border: 1px dashed var(--accent);
+  border-radius: 8px;
+  background: var(--accent-soft);
+  opacity: 0.8;
+  pointer-events: none;
+}
+
+/* Canvas edges */
+.topaz-canvas-edges {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.topaz-canvas-edge-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 16px;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+
+.topaz-canvas-edge-line {
+  fill: none;
+  stroke: var(--text-muted);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  opacity: 0.7;
+  pointer-events: none;
+  transition:
+    stroke var(--motion-fast) var(--ease-topaz),
+    opacity var(--motion-fast) var(--ease-topaz);
+}
+
+.topaz-canvas-edge-line[data-selected="true"] {
+  stroke: var(--accent);
+  stroke-width: 2;
+  opacity: 1;
+}
+
+.topaz-canvas-edge-arrow {
+  fill: var(--text-muted);
+  opacity: 0.7;
+  pointer-events: none;
+  transition:
+    fill var(--motion-fast) var(--ease-topaz),
+    opacity var(--motion-fast) var(--ease-topaz);
+}
+
+.topaz-canvas-edge-arrow[data-selected="true"] {
+  fill: var(--accent);
+  opacity: 1;
+}
+
+.topaz-canvas-edge-draft {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  stroke-dasharray: 6 4;
+  pointer-events: none;
+}
+
+.topaz-canvas-edge-labels {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.topaz-canvas-edge-label {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  max-width: 180px;
+  padding: 2px 6px;
+  overflow: hidden;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--bg-editor) 88%, transparent);
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  pointer-events: auto;
+  transition:
+    border-color var(--motion-fast) var(--ease-topaz),
+    color var(--motion-fast) var(--ease-topaz);
+}
+
+.topaz-canvas-edge-label:hover {
+  border-color: var(--border-default);
+  color: var(--text-primary);
+}
+
+.topaz-canvas-edge-label[data-selected="true"] {
+  color: var(--accent);
+}
+
+.topaz-canvas-edge-label-input {
+  position: absolute;
+  z-index: 5;
+  width: 150px;
+  height: 24px;
+  padding: 0 6px;
+  transform: translate(-50%, -50%);
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font-size: 11px;
+  line-height: 1;
+  outline: none;
+  pointer-events: auto;
+  user-select: text;
+}
+
+/* Canvas cards */
+.topaz-canvas-card {
+  --card-font-size: 14px;
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border-default);
+  border-radius: 8px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  pointer-events: auto;
+  transition:
+    border-color var(--motion-fast) var(--ease-topaz),
+    box-shadow var(--motion-fast) var(--ease-topaz);
+}
+
+.topaz-canvas-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.topaz-canvas-card[data-colored="true"] {
+  border-color: var(--card-color);
+  background: color-mix(in srgb, var(--card-color) 16%, var(--bg-surface));
+}
+
+.topaz-canvas-card[data-kind="image"][data-colored="true"] {
+  background: var(--bg-app);
+}
+
+.topaz-canvas-card[data-selected="true"] {
+  z-index: 3;
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.topaz-canvas-card[data-broken="true"] {
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--danger) 65%, transparent);
+  background: color-mix(in srgb, var(--danger) 6%, var(--bg-surface));
+}
+
+.topaz-canvas-card[data-kind="placeholder"] {
+  border-style: dashed;
+  border-color: var(--border-strong);
+  background: color-mix(in srgb, var(--bg-surface) 55%, transparent);
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+.topaz-canvas-card-label {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 4px);
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.topaz-canvas-card-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: 8px;
+}
+
+.topaz-canvas-text-body,
+.topaz-canvas-note-body {
+  overflow-y: auto;
+  padding: 10px 12px;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+  touch-action: pan-y;
+}
+
+.topaz-canvas-text-body::-webkit-scrollbar,
+.topaz-canvas-note-body::-webkit-scrollbar {
+  width: 6px;
+}
+
+.topaz-canvas-text-body::-webkit-scrollbar-thumb,
+.topaz-canvas-note-body::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: var(--border-default);
+}
+
+.topaz-canvas-image-body {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+}
+
+.topaz-canvas-card-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  /* The card is kept at the picture's own aspect ratio; cover guarantees
+     there is never a letterbox bar on any side. */
+  object-fit: cover;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.topaz-canvas-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.topaz-canvas-text-editor {
+  width: 100%;
+  height: 100%;
+  padding: 10px 12px;
+  resize: none;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: var(--font-content);
+  font-size: var(--card-font-size, 14px);
+  line-height: 1.5;
+  outline: none;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  user-select: text;
+}
+
+.topaz-canvas-broken-content {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 0 12px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.topaz-canvas-broken-content svg {
+  color: var(--danger);
+}
+
+.topaz-canvas-placeholder-content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 100%;
+  padding: 8px;
+  text-align: center;
+}
+
+.topaz-canvas-placeholder-type {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.topaz-canvas-placeholder-text {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Connector dots and resize handles */
+.topaz-canvas-connector {
+  position: absolute;
+  z-index: 4;
+  width: 10px;
+  height: 10px;
+  padding: 0;
+  border: 1.5px solid var(--accent);
+  border-radius: 999px;
+  background: var(--bg-editor);
+  opacity: 0;
+  cursor: crosshair;
+  transition:
+    opacity var(--motion-fast) var(--ease-topaz),
+    transform var(--motion-fast) var(--ease-topaz),
+    background-color var(--motion-fast) var(--ease-topaz);
+}
+
+.topaz-canvas-card:hover .topaz-canvas-connector,
+.topaz-canvas-card[data-selected="true"] .topaz-canvas-connector,
+.topaz-canvas-card[data-connecting="true"] .topaz-canvas-connector,
+.topaz-canvas-connector:focus-visible {
+  opacity: 1;
+}
+
+.topaz-canvas-connector:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.topaz-canvas-card[data-connect-target="true"] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent-ring);
+}
+
+.topaz-canvas-connector[data-side="top"] {
+  top: -5px;
+  left: calc(50% - 5px);
+}
+
+.topaz-canvas-connector[data-side="bottom"] {
+  bottom: -5px;
+  left: calc(50% - 5px);
+}
+
+.topaz-canvas-connector[data-side="left"] {
+  left: -5px;
+  top: calc(50% - 5px);
+}
+
+.topaz-canvas-connector[data-side="right"] {
+  right: -5px;
+  top: calc(50% - 5px);
+}
+
+.topaz-canvas-connector[data-target="true"] {
+  background: var(--accent);
+  transform: scale(1.35);
+}
+
+.topaz-canvas-resize {
+  position: absolute;
+  z-index: 2;
+}
+
+.topaz-canvas-resize-n {
+  top: -3px;
+  left: 10px;
+  right: 10px;
+  height: 6px;
+  cursor: ns-resize;
+}
+
+.topaz-canvas-resize-s {
+  bottom: -3px;
+  left: 10px;
+  right: 10px;
+  height: 6px;
+  cursor: ns-resize;
+}
+
+.topaz-canvas-resize-e {
+  top: 10px;
+  bottom: 10px;
+  right: -3px;
+  width: 6px;
+  cursor: ew-resize;
+}
+
+.topaz-canvas-resize-w {
+  top: 10px;
+  bottom: 10px;
+  left: -3px;
+  width: 6px;
+  cursor: ew-resize;
+}
+
+.topaz-canvas-resize-ne {
+  top: -4px;
+  right: -4px;
+  width: 10px;
+  height: 10px;
+  z-index: 3;
+  cursor: nesw-resize;
+}
+
+.topaz-canvas-resize-nw {
+  top: -4px;
+  left: -4px;
+  width: 10px;
+  height: 10px;
+  z-index: 3;
+  cursor: nwse-resize;
+}
+
+.topaz-canvas-resize-se {
+  bottom: -4px;
+  right: -4px;
+  width: 10px;
+  height: 10px;
+  z-index: 3;
+  cursor: nwse-resize;
+}
+
+.topaz-canvas-resize-sw {
+  bottom: -4px;
+  left: -4px;
+  width: 10px;
+  height: 10px;
+  z-index: 3;
+  cursor: nesw-resize;
+}
+
+/* Floating card toolbar + color picker */
+.topaz-canvas-card-toolbar {
+  position: absolute;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  transform: translateX(-50%);
+  border: 1px solid var(--border-default);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-elevated);
+  animation: topaz-pop var(--motion-fast) var(--ease-topaz);
+}
+
+.topaz-canvas-toolbar-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-secondary);
+  transition:
+    background-color var(--motion-fast) var(--ease-topaz),
+    color var(--motion-fast) var(--ease-topaz);
+}
+
+.topaz-canvas-toolbar-btn:hover:not(:disabled),
+.topaz-canvas-toolbar-btn[aria-expanded="true"] {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.topaz-canvas-toolbar-btn-danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+  color: var(--danger);
+}
+
+.topaz-canvas-font-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 50%;
+  z-index: 30;
+  width: 196px;
+  padding: 10px;
+  transform: translateX(-50%);
+  border: 1px solid var(--border-default);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-elevated);
+  animation: topaz-pop var(--motion-fast) var(--ease-topaz);
+}
+
+.topaz-canvas-font-presets {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+}
+
+.topaz-canvas-font-preset {
+  height: 26px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 5px;
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  transition:
+    background-color var(--motion-fast) var(--ease-topaz),
+    border-color var(--motion-fast) var(--ease-topaz),
+    color var(--motion-fast) var(--ease-topaz);
+}
+
+.topaz-canvas-font-preset:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.topaz-canvas-font-preset[data-selected="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text-primary);
+}
+
+.topaz-canvas-font-custom {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.topaz-canvas-font-custom input {
+  width: 100%;
+  min-width: 0;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--border-default);
+  border-radius: 5px;
+  background: var(--bg-app);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.topaz-canvas-font-custom input:focus-visible {
+  border-color: var(--accent);
+  outline: 2px solid var(--accent-ring);
+  outline-offset: 1px;
+}
+
+.topaz-canvas-color-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 50%;
+  z-index: 30;
+  width: 240px;
+  padding: 10px;
+  transform: translateX(-50%);
+  border: 1px solid var(--border-default);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-elevated);
+  animation: topaz-pop var(--motion-fast) var(--ease-topaz);
+}
+
+.topaz-canvas-color-picker {
+  display: flex;
+  flex-direction: column;
+}
+
+.topaz-canvas-swatches {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.topaz-canvas-swatch {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  transition: transform var(--motion-fast) var(--ease-topaz);
+}
+
+.topaz-canvas-swatch:hover {
+  transform: scale(1.1);
+}
+
+.topaz-canvas-swatch[data-selected="true"] {
+  box-shadow:
+    0 0 0 2px var(--bg-elevated),
+    0 0 0 3px var(--text-primary);
+}
+
+.topaz-canvas-swatch-none {
+  background:
+    linear-gradient(
+      135deg,
+      transparent 45%,
+      var(--danger) 45%,
+      var(--danger) 55%,
+      transparent 55%
+    ),
+    var(--bg-app);
+}
+
+.topaz-canvas-custom-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--bg-app);
+  color: var(--text-secondary);
+  transition:
+    background-color var(--motion-fast) var(--ease-topaz),
+    color var(--motion-fast) var(--ease-topaz);
+}
+
+.topaz-canvas-custom-toggle:hover,
+.topaz-canvas-custom-toggle[aria-expanded="true"] {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.topaz-canvas-custom-toggle[data-active="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.topaz-canvas-hsv-square {
+  height: 110px;
+}
+
+.topaz-canvas-color-readout {
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Bottom toolbar + right rail */
+.topaz-canvas-toolbar {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 6px;
+  transform: translateX(-50%);
+  border: 1px solid var(--border-default);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-elevated);
+}
+
+.topaz-canvas-add-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  touch-action: none;
+  transition:
+    background-color var(--motion-fast) var(--ease-topaz),
+    color var(--motion-fast) var(--ease-topaz);
+}
+
+.topaz-canvas-add-btn:hover:not(:disabled),
+.topaz-canvas-add-btn:active:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.topaz-canvas-rail {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 15;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.topaz-canvas-rail-group {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--border-default);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-elevated);
+}
+
+.topaz-canvas-rail-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border: 0;
+  border-bottom: 1px solid var(--border-hairline);
+  background: transparent;
+  color: var(--text-secondary);
+  transition:
+    background-color var(--motion-fast) var(--ease-topaz),
+    color var(--motion-fast) var(--ease-topaz);
+}
+
+.topaz-canvas-rail-btn:last-child {
+  border-bottom: 0;
+}
+
+.topaz-canvas-rail-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.topaz-canvas-zoom-readout {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--bg-editor) 70%, transparent);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+  user-select: none;
+}
+
+/* Canvas banners + toast */
+.topaz-canvas-banner {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: min(520px, calc(100% - 96px));
+  padding: 10px 12px;
+  transform: translateX(-50%);
+  border: 1px solid var(--border-default);
+  border-left: 2px solid var(--danger);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-elevated);
+}
+
+.topaz-canvas-banner-error {
+  border-left-color: var(--danger);
+  color: var(--danger);
+  font-size: 12px;
+}
+
+.topaz-canvas-toast {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  max-width: 360px;
+  padding: 8px 12px;
+  border: 1px solid var(--border-default);
+  border-left: 2px solid var(--danger);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font-size: 12px;
+  box-shadow: var(--shadow-elevated);
+}
+
+/* Canvas picker */
+.topaz-canvas-picker {
+  display: flex;
+  flex-direction: column;
+  width: min(420px, calc(100vw - 32px));
+  max-height: min(420px, calc(100dvh - 48px));
+  overflow: hidden;
+  border: 1px solid var(--border-default);
+  border-radius: 10px;
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-elevated);
+  animation: topaz-pop var(--motion-fast) var(--ease-topaz);
+}
+
+.topaz-canvas-picker-anchored {
+  position: fixed;
+  z-index: 60;
+  width: 260px;
+  max-height: 320px;
+}
+
+.topaz-canvas-picker-search {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.topaz-canvas-picker-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 13px;
+  outline: none;
+}
+
+.topaz-canvas-picker-input::placeholder {
+  color: var(--text-muted);
+}
+
+.topaz-canvas-picker-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  padding: 6px;
+  overflow-y: auto;
+}
+
+.topaz-canvas-picker-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 34px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 13px;
+  text-align: left;
+  transition:
+    background-color var(--motion-fast) var(--ease-topaz),
+    color var(--motion-fast) var(--ease-topaz);
+}
+
+.topaz-canvas-picker-item[data-active="true"],
+.topaz-canvas-picker-item:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.topaz-canvas-picker-thumb {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border: 1px solid var(--border-hairline);
+  border-radius: 4px;
+  object-fit: cover;
+}
+
+/* Inline tree rename input */
+.topaz-tree-inline-input {
+  flex: 1;
+  min-width: 0;
+  height: 20px;
+  padding: 0 4px;
+  border: 1px solid var(--accent);
+  border-radius: 3px;
+  background: var(--bg-app);
+  color: var(--text-primary);
+  font-size: 13px;
+  outline: none;
+}
+
+/* Markdown preview (canvas cards) */
+.topaz-md-preview {
+  color: var(--text-primary);
+  font-family: var(--font-content);
+  font-size: var(--card-font-size, 14px);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.topaz-md-preview > :first-child {
+  margin-top: 0;
+}
+
+.topaz-md-preview > :last-child {
+  margin-bottom: 0;
+}
+
+.topaz-md-preview p {
+  margin: 0 0 6px;
+}
+
+.topaz-md-preview h1,
+.topaz-md-preview h2,
+.topaz-md-preview h3,
+.topaz-md-preview h4,
+.topaz-md-preview h5,
+.topaz-md-preview h6 {
+  margin: 0 0 8px;
+  color: var(--text-primary);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.topaz-md-preview h1 {
+  font-size: 1.4em;
+  line-height: 1.25;
+}
+
+.topaz-md-preview h2 {
+  font-size: 1.15em;
+  line-height: 1.3;
+}
+
+.topaz-md-preview h3 {
+  font-size: 1.08em;
+  line-height: 1.35;
+}
+
+.topaz-md-preview h4,
+.topaz-md-preview h5,
+.topaz-md-preview h6 {
+  font-size: 1em;
+  line-height: 1.4;
+}
+
+.topaz-md-preview ul,
+.topaz-md-preview ol {
+  margin: 0 0 8px;
+  padding-left: 18px;
+}
+
+.topaz-md-preview li {
+  margin: 0 0 2px;
+}
+
+.topaz-md-task {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  list-style: none;
+}
+
+.topaz-md-check {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  flex: none;
+  border: 1px solid var(--border-strong);
+  border-radius: 2px;
+}
+
+.topaz-md-check[data-checked="true"] {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.topaz-md-inline-code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--bg-app);
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+}
+
+.topaz-md-code {
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  overflow-x: auto;
+  border: 1px solid var(--border-hairline);
+  border-radius: 6px;
+  background: var(--bg-app);
+  font-family: var(--font-mono);
+  font-size: 0.8em;
+  line-height: 1.5;
+}
+
+.topaz-md-quote {
+  margin: 0 0 8px;
+  padding: 0 0 0 10px;
+  border-left: 2px solid var(--accent);
+  color: var(--text-secondary);
+}
+
+.topaz-md-quote p {
+  margin: 0 0 4px;
+}
+
+.topaz-md-callout {
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  border-left: 2px solid var(--accent);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.topaz-md-callout-warning {
+  border-left-color: var(--accent-active);
+  background: color-mix(in srgb, var(--accent-active) 14%, transparent);
+}
+
+.topaz-md-callout-danger {
+  border-left-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+}
+
+.topaz-md-callout-success {
+  border-left-color: var(--success);
+  background: color-mix(in srgb, var(--success) 12%, transparent);
+}
+
+.topaz-md-callout-neutral {
+  border-left-color: var(--border-strong);
+  background: color-mix(in srgb, var(--border-strong) 14%, transparent);
+}
+
+.topaz-md-callout-title {
+  margin-bottom: 4px;
+  color: var(--text-primary);
+  font-size: 0.92em;
+  font-weight: 600;
+}
+
+.topaz-md-callout-body p {
+  margin: 0 0 4px;
+}
+
+.topaz-md-hr {
+  margin: 8px 0;
+  border: 0;
+  border-top: 1px solid var(--border-default);
+}
+
+.topaz-md-table {
+  width: 100%;
+  margin: 0 0 8px;
+  border-collapse: collapse;
+  font-size: 0.85em;
+}
+
+.topaz-md-table th,
+.topaz-md-table td {
+  padding: 4px 6px;
+  border: 1px solid var(--border-hairline);
+  text-align: left;
+}
+
+.topaz-md-table th {
+  background: var(--bg-app);
+  font-weight: 600;
+}
+
+.topaz-md-image {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 4px 0;
+  border-radius: 4px;
+}
+
+.topaz-md-wikilink {
+  display: inline;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font: inherit;
+  line-height: inherit;
+  cursor: pointer;
+}
+
+.topaz-md-wikilink-unresolved {
+  background: transparent;
+  color: var(--text-muted);
+  border-bottom: 1px dashed var(--text-muted);
+  border-radius: 0;
+  cursor: default;
+}
+
+.topaz-md-link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  line-height: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.topaz-md-link-unresolved {
+  color: var(--text-muted);
+  cursor: default;
+}
+
+.topaz-md-tag {
+  display: inline;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 0.85em;
+}
+
+.topaz-md-highlight {
+  padding: 0 2px;
+  border-radius: 2px;
+  background: var(--accent-soft);
+  color: var(--text-primary);
+}
+
+@media (max-width: 767px) {
+  .topaz-canvas-toolbar {
+    bottom: 12px;
+  }
+
+  .topaz-canvas-add-btn {
+    width: 40px;
+    height: 40px;
+  }
+
+  .topaz-canvas-rail {
+    top: 8px;
+    right: 8px;
+  }
+
+  .topaz-canvas-rail-btn {
+    width: 36px;
+    height: 36px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

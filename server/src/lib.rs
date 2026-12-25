@@ -1,5 +1,6 @@
 pub mod api;
 pub mod auth;
+pub mod canvas;
 pub mod config;
 pub mod error;
 pub mod graph;
