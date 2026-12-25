@@ -144,8 +144,7 @@ fn resolve_target(source_path: &str, target: &str, note_paths: &[String]) -> Opt
 fn rewrite_line(
     line: &str,
     source_path: &str,
-    old_path: &str,
-    new_path: &str,
+    renames: &[(String, String)],
     note_paths: &[String],
 ) -> String {
     let chars: Vec<char> = line.chars().collect();
@@ -187,7 +186,13 @@ fn rewrite_line(
                 let inner: String = chars[index + 2..end].iter().collect();
                 let (target_part, suffix) = split_target_suffix(&inner);
                 let resolved = resolve_target(source_path, target_part, note_paths);
-                if resolved.as_deref() == Some(old_path) {
+                let renamed = resolved.as_deref().and_then(|target| {
+                    renames
+                        .iter()
+                        .find(|(old, _)| old == target)
+                        .map(|(_, new)| new.as_str())
+                });
+                if let Some(new_path) = renamed {
                     let new_target = if target_part.contains('/') {
                         stem_path(new_path).to_string()
                     } else {
@@ -216,38 +221,40 @@ fn split_target_suffix(inner: &str) -> (&str, &str) {
     (&inner[..target_end], &inner[target_end..])
 }
 
-/// Rewrite wikilinks/embeds pointing at `old_path` to `new_path` in every note
-/// in the vault, preserving `#heading` / `|alias` suffixes and skipping fenced
-/// and inline code. `note_paths_before_move` must include `old_path`.
-pub fn rewrite_wikilinks(
+/// Rewrite wikilinks/embeds pointing at any renamed path (`old_path ->
+/// new_path` pairs) in every note in the vault, preserving `#heading` /
+/// `|alias` suffixes and skipping fenced and inline code.
+/// `note_paths_before_move` must contain the pre-move paths.
+pub fn rewrite_wikilinks_for_renames(
     root: &Path,
-    old_path: &str,
-    new_path: &str,
+    renames: &[(String, String)],
     note_paths_before_move: &[String],
 ) -> usize {
-    if old_path == new_path {
+    let active: Vec<&(String, String)> = renames.iter().filter(|(old, new)| old != new).collect();
+    if active.is_empty() {
         return 0;
     }
     let mut changed_files = 0;
-    // Current paths after the move (the moved file lives at new_path now).
+    // Current paths after the renames (moved files live at their new paths now).
     let mut current_paths: Vec<String> = note_paths_before_move
         .iter()
         .map(|p| {
-            if p == old_path {
-                new_path.to_string()
-            } else {
-                p.clone()
-            }
+            active
+                .iter()
+                .find(|(old, _)| old == p)
+                .map(|(_, new)| new.clone())
+                .unwrap_or_else(|| p.clone())
         })
         .collect();
     current_paths.sort();
+    current_paths.dedup();
 
     for rel in &current_paths {
-        let source_for_resolution = if rel == new_path {
-            old_path
-        } else {
-            rel.as_str()
-        };
+        let source_for_resolution = active
+            .iter()
+            .find(|(_, new)| new == rel)
+            .map(|(old, _)| old.as_str())
+            .unwrap_or(rel.as_str());
         let resolved = resolve_existing_file(root, rel);
         let canonical = match resolved {
             Ok((_, canonical)) => canonical,
@@ -296,13 +303,8 @@ pub fn rewrite_wikilinks(
                 rewritten.push_str(raw_line);
                 continue;
             }
-            let new_line = rewrite_line(
-                line,
-                source_for_resolution,
-                old_path,
-                new_path,
-                note_paths_before_move,
-            );
+            let new_line =
+                rewrite_line(line, source_for_resolution, renames, note_paths_before_move);
             rewritten.push_str(&new_line);
             rewritten.push_str(newline);
             if raw_line.ends_with("\r\n") {
@@ -322,6 +324,22 @@ pub fn rewrite_wikilinks(
     changed_files
 }
 
+/// Rewrite wikilinks/embeds pointing at `old_path` to `new_path` in every note
+/// in the vault, preserving `#heading` / `|alias` suffixes and skipping fenced
+/// and inline code. `note_paths_before_move` must include `old_path`.
+pub fn rewrite_wikilinks(
+    root: &Path,
+    old_path: &str,
+    new_path: &str,
+    note_paths_before_move: &[String],
+) -> usize {
+    rewrite_wikilinks_for_renames(
+        root,
+        &[(old_path.to_string(), new_path.to_string())],
+        note_paths_before_move,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -330,13 +348,8 @@ mod tests {
     fn rewrites_bare_path_and_preserves_suffix() {
         let paths = vec!["Alpha.md".to_string(), "sub/Beta.md".to_string()];
         let line = "see [[Alpha]] and [[Alpha#Head|me]] and ![[sub/Beta]]";
-        let out = rewrite_line(
-            line,
-            "sub/Beta.md",
-            "Alpha.md",
-            "folder/alpha-new.md",
-            &paths,
-        );
+        let renames = vec![("Alpha.md".to_string(), "folder/alpha-new.md".to_string())];
+        let out = rewrite_line(line, "sub/Beta.md", &renames, &paths);
         assert_eq!(
             out,
             "see [[alpha-new]] and [[alpha-new#Head|me]] and ![[sub/Beta]]"
@@ -347,8 +360,24 @@ mod tests {
     fn rewrites_path_style_and_skips_code() {
         let paths = vec!["sub/Beta.md".to_string()];
         let line = "`[[Beta]]` [[sub/Beta|B]]";
-        let out = rewrite_line(line, "Alpha.md", "sub/Beta.md", "other/Gamma.md", &paths);
+        let renames = vec![("sub/Beta.md".to_string(), "other/Gamma.md".to_string())];
+        let out = rewrite_line(line, "Alpha.md", &renames, &paths);
         assert_eq!(out, "`[[Beta]]` [[other/Gamma|B]]");
+    }
+
+    #[test]
+    fn rewrites_multiple_renamed_targets() {
+        let paths = vec!["old/Alpha.md".to_string(), "old/Sub/Beta.md".to_string()];
+        let line = "[[old/Alpha]] and [[old/Sub/Beta]] and [[old/Alpha#H|a]]";
+        let renames = vec![
+            ("old/Alpha.md".to_string(), "new/Alpha.md".to_string()),
+            ("old/Sub/Beta.md".to_string(), "new/Sub/Beta.md".to_string()),
+        ];
+        let out = rewrite_line(line, "other.md", &renames, &paths);
+        assert_eq!(
+            out,
+            "[[new/Alpha]] and [[new/Sub/Beta]] and [[new/Alpha#H|a]]"
+        );
     }
 
     #[test]

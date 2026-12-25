@@ -11,6 +11,7 @@ import {
   createNote,
   listFiles,
   moveNote,
+  renameFolder,
 } from '../lib/api';
 import type { FilesResponse, Note } from '../lib/types';
 
@@ -32,6 +33,7 @@ vi.mock('../lib/api', () => {
     createNote: vi.fn(),
     createCanvas: vi.fn(),
     createFolder: vi.fn(),
+    renameFolder: vi.fn(),
     uploadAttachment: vi.fn(),
     logout: vi.fn(),
     getSettings: vi.fn(async () => ({
@@ -57,6 +59,7 @@ const mockedListFiles = vi.mocked(listFiles);
 const mockedCreateCanvas = vi.mocked(createCanvas);
 const mockedCreateNote = vi.mocked(createNote);
 const mockedCreateFolder = vi.mocked(createFolder);
+const mockedRenameFolder = vi.mocked(renameFolder);
 const mockedMoveNote = vi.mocked(moveNote);
 const mockedCopyNote = vi.mocked(copyNote);
 
@@ -76,7 +79,12 @@ function canvasResponse(path: string) {
 let rootEntries: FilesResponse['entries'];
 let folderEntries: Record<string, FilesResponse['entries']>;
 
-function renderTree(options: { onOpenNote?: (path: string, newTab?: boolean) => void } = {}) {
+function renderTree(
+  options: {
+    onOpenNote?: (path: string, newTab?: boolean) => void;
+    onPathMoved?: (from: string, to: string) => void;
+  } = {},
+) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -87,6 +95,7 @@ function renderTree(options: { onOpenNote?: (path: string, newTab?: boolean) => 
           vault="main"
           activePath={null}
           onOpenNote={options.onOpenNote}
+          onPathMoved={options.onPathMoved}
           onCreateNote={() => undefined}
           creating={false}
         />
@@ -125,6 +134,10 @@ beforeEach(() => {
   );
   mockedCreateFolder.mockReset();
   mockedCreateFolder.mockResolvedValue({ path: 'docs/2026' });
+  mockedRenameFolder.mockReset();
+  mockedRenameFolder.mockImplementation(async (_vault, payload) => ({
+    path: payload.targetPath,
+  }));
   mockedMoveNote.mockReset();
   mockedMoveNote.mockImplementation(async (_vault, payload) =>
     note(payload.targetPath, payload.targetPath),
@@ -203,17 +216,63 @@ describe('FileTree canvases', () => {
     renderTree();
     const folder = await screen.findByRole('treeitem', { name: /docs/ });
     fireEvent.contextMenu(folder, { clientX: 50, clientY: 90 });
-    const menu = await screen.findByRole('menu', { name: 'create in docs' });
+    const menu = await screen.findByRole('menu', { name: 'folder actions for docs' });
     expect(
       within(menu)
         .getAllByRole('menuitem')
         .map((item) => item.textContent),
-    ).toEqual(['new note', 'new folder', 'new canvas']);
+    ).toEqual(['rename', 'new note', 'new folder', 'new canvas']);
 
     await user.click(within(menu).getByRole('menuitem', { name: 'new canvas' }));
     await waitFor(() => {
       expect(mockedCreateCanvas).toHaveBeenCalledWith('main', 'docs');
     });
+  });
+
+  it('renames a folder inline in the tree from its context menu', async () => {
+    const user = userEvent.setup();
+    const onPathMoved = vi.fn();
+    renderTree({ onPathMoved });
+    const folder = await screen.findByRole('treeitem', { name: /docs/ });
+
+    fireEvent.contextMenu(folder, { clientX: 50, clientY: 90 });
+    await user.click(
+      within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'rename' }),
+    );
+
+    const input = await screen.findByLabelText('rename docs');
+    expect(input).toHaveValue('docs');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await user.clear(input);
+    await user.type(input, 'guides');
+    await user.keyboard('{Enter}');
+
+    await waitFor(() => {
+      expect(mockedRenameFolder).toHaveBeenCalledWith('main', {
+        path: 'docs',
+        targetPath: 'guides',
+        updateLinks: true,
+      });
+    });
+    expect(onPathMoved).toHaveBeenCalledWith('docs', 'guides');
+  });
+
+  it('starts folder inline rename with F2 and keeps nested rows out of edit mode', async () => {
+    const user = userEvent.setup();
+    renderTree();
+    const folder = await screen.findByRole('treeitem', { name: /docs/ });
+    folder.focus();
+    await user.keyboard('{F2}');
+
+    const input = await screen.findByLabelText('rename docs');
+    await user.clear(input);
+    await user.type(input, 'guides');
+    await user.keyboard('{Escape}');
+
+    await waitFor(() => {
+      expect(screen.queryByLabelText('rename docs')).not.toBeInTheDocument();
+    });
+    expect(mockedRenameFolder).not.toHaveBeenCalled();
   });
 
   it('creates a note and a folder inside a folder from the menu', async () => {
@@ -270,13 +329,12 @@ describe('FileTree canvases', () => {
     ]);
 
     await user.click(within(menu).getByRole('menuitem', { name: 'rename' }));
-    const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText('Rename canvas')).toBeInTheDocument();
-    const input = within(dialog).getByLabelText('new name');
+    const input = await screen.findByLabelText('rename Board');
     expect(input).toHaveValue('Board');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     await user.clear(input);
     await user.type(input, 'Renamed');
-    await user.click(within(dialog).getByRole('button', { name: 'Rename' }));
+    await user.keyboard('{Enter}');
     await waitFor(() => {
       expect(mockedMoveNote).toHaveBeenCalledWith('main', {
         path: 'Board.canvas',

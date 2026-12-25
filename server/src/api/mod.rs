@@ -46,6 +46,10 @@ pub fn build_router(state: AppState) -> Router {
             post(vaults::create_folder_handler),
         )
         .route(
+            "/vaults/{vault}/folders/rename",
+            post(vaults::rename_folder_handler),
+        )
+        .route(
             "/vaults/{vault}/settings",
             get(settings::get_settings).put(settings::put_settings),
         )

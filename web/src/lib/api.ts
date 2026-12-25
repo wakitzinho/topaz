@@ -208,6 +208,16 @@ export function createFolder(vault: string, path: string): Promise<FolderRespons
   });
 }
 
+export function renameFolder(
+  vault: string,
+  payload: { path: string; targetPath: string; updateLinks?: boolean },
+): Promise<FolderResponse> {
+  return request<FolderResponse>(
+    `/api/vaults/${encodeURIComponent(vault)}/folders/rename`,
+    { method: 'POST', body: payload },
+  );
+}
+
 export function moveNote(
   vault: string,
   payload: { path: string; targetPath: string; content?: string; updateLinks?: boolean },

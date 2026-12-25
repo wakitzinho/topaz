@@ -11,6 +11,7 @@ import {
   logout,
   moveNote,
   putSettings,
+  renameFolder,
   uploadFont,
 } from './api';
 import { clearNoteDraft, getNoteDraft } from './noteDrafts';
@@ -161,6 +162,43 @@ export function useMoveNote(
       }
       invalidateVaultFiles(queryClient, vault);
       onMoved?.(from, note.path);
+    },
+  });
+}
+
+export function useRenameFolder(
+  vault: string,
+  onMoved?: (from: string, to: string) => void,
+  activePath?: string | null,
+) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ from, to }: MoveNoteVariables) => {
+      const updateLinks = cachedSettings(queryClient, vault).files.updateLinks;
+      return renameFolder(vault, { path: from, targetPath: to, updateLinks });
+    },
+    onSuccess: (folder, { from }) => {
+      const prefix = `${from}/`;
+      if (activePath?.startsWith(prefix)) {
+        const movedPath = `${folder.path}${activePath.slice(from.length)}`;
+        const cached = queryClient.getQueryData<Note>(['note', vault, activePath]);
+        if (cached) {
+          registerMovedNotePath(activePath, movedPath, {
+            baseHash: cached.hash,
+            title: noteTitleFromPath(movedPath),
+            content: cached.content,
+          });
+        }
+      }
+      if (cachedSettings(queryClient, vault).files.updateLinks) {
+        // Link/canvas rewrites may have changed other files on disk.
+        void queryClient.invalidateQueries({ queryKey: ['note', vault] });
+      }
+      void queryClient.invalidateQueries({ queryKey: ['canvas', vault] });
+      useBookmarkStore.getState().moveBookmark(vault, from, folder.path);
+      invalidateVaultFiles(queryClient, vault);
+      onMoved?.(from, folder.path);
     },
   });
 }

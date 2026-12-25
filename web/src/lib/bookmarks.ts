@@ -23,9 +23,16 @@ export const useBookmarkStore = create<BookmarkState>()(
       moveBookmark: (vault, from, to) =>
         set((state) => {
           const current = state.byVault[vault] ?? [];
-          if (!current.includes(from)) return state;
-          const next = Array.from(new Set(current.map((item) => (item === from ? to : item))));
-          return { byVault: { ...state.byVault, [vault]: next } };
+          const prefix = `${from}/`;
+          const next = current.map((item) =>
+            item === from
+              ? to
+              : item.startsWith(prefix)
+                ? `${to}${item.slice(from.length)}`
+                : item,
+          );
+          if (next.every((item, index) => item === current[index])) return state;
+          return { byVault: { ...state.byVault, [vault]: Array.from(new Set(next)) } };
         }),
       removeBookmark: (vault, path) =>
         set((state) => {

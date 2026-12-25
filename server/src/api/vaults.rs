@@ -4,9 +4,13 @@ use axum::http::StatusCode;
 use axum::Json;
 use serde::{Deserialize, Serialize};
 
+use crate::canvas::rewrite_canvas_file_refs;
 use crate::error::ApiError;
+use crate::links::{collect_note_paths, rewrite_wikilinks_for_renames};
 use crate::vault::create::{create_vault, import_vault, MAX_IMPORT_FILES};
-use crate::vault::fs::{create_folder as create_folder_fs, list_children, FileEntry};
+use crate::vault::fs::{
+    collect_file_paths, create_folder as create_folder_fs, list_children, rename_folder, FileEntry,
+};
 use crate::AppState;
 
 #[derive(Debug, Serialize)]
@@ -163,4 +167,58 @@ pub async fn create_folder_handler(
         .await
         .map_err(|err| ApiError::Internal(anyhow::Error::new(err)))??;
     Ok((StatusCode::CREATED, Json(FolderResponse { path })))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RenameFolderRequest {
+    pub path: String,
+    pub target_path: String,
+    pub update_links: Option<bool>,
+}
+
+pub async fn rename_folder_handler(
+    State(state): State<AppState>,
+    Path(vault_name): Path<String>,
+    Json(payload): Json<RenameFolderRequest>,
+) -> Result<Json<FolderResponse>, ApiError> {
+    let vault = state.find_vault(&vault_name).ok_or(ApiError::NotFound)?;
+    let update_links = payload.update_links.unwrap_or(false);
+    let renamed = tokio::task::spawn_blocking(move || -> Result<String, ApiError> {
+        let paths_before = if update_links {
+            collect_file_paths(&vault.root, &payload.path)?
+        } else {
+            Vec::new()
+        };
+        let note_paths_before = if update_links {
+            collect_note_paths(&vault.root)
+        } else {
+            Vec::new()
+        };
+        let moved_to = rename_folder(&vault.root, &payload.path, &payload.target_path)?;
+        if update_links {
+            let prefix = format!("{}/", payload.path);
+            let renames: Vec<(String, String)> = paths_before
+                .iter()
+                .filter(|old| old.starts_with(&prefix))
+                .map(|old| {
+                    let new = format!("{moved_to}{}", &old[payload.path.len()..]);
+                    (old.clone(), new)
+                })
+                .collect();
+            let note_renames: Vec<(String, String)> = renames
+                .iter()
+                .filter(|(old, _)| old.to_ascii_lowercase().ends_with(".md"))
+                .cloned()
+                .collect();
+            rewrite_wikilinks_for_renames(&vault.root, &note_renames, &note_paths_before);
+            for (old, new) in &renames {
+                rewrite_canvas_file_refs(&vault.root, old, new);
+            }
+        }
+        Ok(moved_to)
+    })
+    .await
+    .map_err(|err| ApiError::Internal(anyhow::Error::new(err)))??;
+    Ok(Json(FolderResponse { path: renamed }))
 }

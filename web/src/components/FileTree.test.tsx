@@ -11,6 +11,7 @@ import {
   deleteNote,
   listFiles,
   moveNote,
+  renameFolder,
   uploadAttachment,
 } from '../lib/api';
 import { useBookmarkStore } from '../lib/bookmarks';
@@ -32,6 +33,7 @@ vi.mock('../lib/api', () => {
     deleteNote: vi.fn(),
     deleteAttachment: vi.fn(),
     createNote: vi.fn(),
+    renameFolder: vi.fn(),
     uploadAttachment: vi.fn(),
     logout: vi.fn(),
     getSettings: vi.fn(async () => ({
@@ -60,6 +62,7 @@ const mockedDeleteNote = vi.mocked(deleteNote);
 const mockedDeleteAttachment = vi.mocked(deleteAttachment);
 const mockedUploadAttachment = vi.mocked(uploadAttachment);
 const mockedCreateNote = vi.mocked(createNote);
+const mockedRenameFolder = vi.mocked(renameFolder);
 
 function LocationProbe() {
   const location = useLocation();
@@ -137,6 +140,10 @@ beforeEach(() => {
   );
   mockedUploadAttachment.mockReset();
   mockedUploadAttachment.mockResolvedValue({ path: 'chart.png' });
+  mockedRenameFolder.mockReset();
+  mockedRenameFolder.mockImplementation(async (_vault, payload) => ({
+    path: payload.targetPath,
+  }));
   useBookmarkStore.setState({ byVault: {} });
 });
 
@@ -376,7 +383,7 @@ describe('FileTree', () => {
     });
   });
 
-  it('renames a file from the context menu dialog', async () => {
+  it('renames a file inline in the tree from the context menu', async () => {
     const user = userEvent.setup();
     const onPathMoved = vi.fn();
     renderTree(null, { onPathMoved });
@@ -384,11 +391,12 @@ describe('FileTree', () => {
     await user.pointer({ keys: '[MouseRight]', target: alpha });
     await user.click(screen.getByRole('menuitem', { name: 'rename' }));
 
-    const dialog = await screen.findByRole('dialog');
-    const input = within(dialog).getByLabelText('new name');
+    const input = await screen.findByLabelText('rename alpha');
+    expect(input).toHaveValue('alpha');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     await user.clear(input);
     await user.type(input, 'renamed');
-    await user.click(within(dialog).getByRole('button', { name: 'Rename' }));
+    await user.keyboard('{Enter}');
 
     await waitFor(() => {
       expect(mockedMoveNote).toHaveBeenCalledWith('main', {
@@ -399,8 +407,114 @@ describe('FileTree', () => {
     });
     expect(onPathMoved).toHaveBeenCalledWith('alpha.md', 'renamed.md');
     await waitFor(() => {
-      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(screen.queryByLabelText('rename alpha')).not.toBeInTheDocument();
     });
+  });
+
+  it('cancels inline rename with Escape without moving the file', async () => {
+    const user = userEvent.setup();
+    renderTree();
+    const alpha = await screen.findByRole('treeitem', { name: /alpha/ });
+    await user.pointer({ keys: '[MouseRight]', target: alpha });
+    await user.click(screen.getByRole('menuitem', { name: 'rename' }));
+
+    const input = await screen.findByLabelText('rename alpha');
+    await user.clear(input);
+    await user.type(input, 'discarded');
+    await user.keyboard('{Escape}');
+
+    await waitFor(() => {
+      expect(screen.queryByLabelText('rename alpha')).not.toBeInTheDocument();
+    });
+    expect(mockedMoveNote).not.toHaveBeenCalled();
+  });
+
+  it('starts inline rename with F2 and keeps the markdown extension', async () => {
+    const user = userEvent.setup();
+    renderTree();
+    const alpha = await screen.findByRole('treeitem', { name: /alpha/ });
+    alpha.focus();
+    await user.keyboard('{F2}');
+
+    const input = await screen.findByLabelText('rename alpha');
+    await user.clear(input);
+    await user.type(input, 'notes.md');
+    await user.keyboard('{Enter}');
+
+    await waitFor(() => {
+      expect(mockedMoveNote).toHaveBeenCalledWith('main', {
+        path: 'alpha.md',
+        targetPath: 'notes.md',
+        updateLinks: true,
+      });
+    });
+  });
+
+  it('shows an inline error when a renamed file has an invalid name', async () => {
+    const user = userEvent.setup();
+    renderTree();
+    const alpha = await screen.findByRole('treeitem', { name: /alpha/ });
+    await user.pointer({ keys: '[MouseRight]', target: alpha });
+    await user.click(screen.getByRole('menuitem', { name: 'rename' }));
+
+    const input = await screen.findByLabelText('rename alpha');
+    await user.clear(input);
+    await user.type(input, 'bad/name');
+    await user.keyboard('{Enter}');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'use the move action to change folders',
+    );
+    expect(mockedMoveNote).not.toHaveBeenCalled();
+  });
+
+  it('renames a folder inline and remaps bookmarks for files inside it', async () => {
+    const user = userEvent.setup();
+    const onPathMoved = vi.fn();
+    useBookmarkStore.setState({ byVault: { main: ['docs/child.md', 'alpha.md'] } });
+    renderTree(null, { onPathMoved });
+    const folder = await screen.findByRole('treeitem', { name: /docs/ });
+    await user.pointer({ keys: '[MouseRight]', target: folder });
+    const menu = await screen.findByRole('menu', { name: 'folder actions for docs' });
+    await user.click(within(menu).getByRole('menuitem', { name: 'rename' }));
+
+    const input = await screen.findByLabelText('rename docs');
+    expect(input).toHaveValue('docs');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await user.clear(input);
+    await user.type(input, 'guides');
+    await user.keyboard('{Enter}');
+
+    await waitFor(() => {
+      expect(mockedRenameFolder).toHaveBeenCalledWith('main', {
+        path: 'docs',
+        targetPath: 'guides',
+        updateLinks: true,
+      });
+    });
+    expect(onPathMoved).toHaveBeenCalledWith('docs', 'guides');
+    expect(useBookmarkStore.getState().byVault.main).toEqual([
+      'guides/child.md',
+      'alpha.md',
+    ]);
+  });
+
+  it('rejects an invalid folder name inline without calling the server', async () => {
+    const user = userEvent.setup();
+    renderTree();
+    const folder = await screen.findByRole('treeitem', { name: /docs/ });
+    await user.pointer({ keys: '[MouseRight]', target: folder });
+    await user.click(screen.getByRole('menuitem', { name: 'rename' }));
+
+    const input = await screen.findByLabelText('rename docs');
+    await user.clear(input);
+    await user.type(input, '.hidden');
+    await user.keyboard('{Enter}');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'names cannot start with a dot',
+    );
+    expect(mockedRenameFolder).not.toHaveBeenCalled();
   });
 
   it('moves a file to a folder from the context menu dialog', async () => {

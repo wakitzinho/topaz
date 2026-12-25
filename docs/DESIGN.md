@@ -298,9 +298,14 @@ bottom-center creation bar and a right-edge zoom rail.
 - **Sidebar creation menus**: right-clicking empty tree space or a folder row
   opens a `--bg-elevated` menu (8px radius, 5px padding, 30px rows, same shell
   as the file menu) with `new note` (`PenLine`), `new folder` (`FolderPlus`),
-  `new canvas` (`LayoutGrid`) — scoped to that folder. Creating a canvas
-  creates `Untitled.canvas` (auto-numbered on collisions), inline-renames it
-  in the tree, and opens it as a tab.
+  `new canvas` (`LayoutGrid`) — scoped to that folder. Folder rows also get a
+  `rename` item at the top that edits the folder name inline in the tree.
+  Creating a canvas creates `Untitled.canvas` (auto-numbered on collisions),
+  inline-renames it in the tree, and opens it as a tab.
+- **Inline rename**: renaming a note, canvas, or folder from its context menu
+  (or `F2` on a focused tree row) turns the tree row's label into a selected
+  text input rather than opening a dialog. `Enter` or blur commits, `Esc`
+  cancels, and errors appear in the tree's inline status bar.
 
 ## 11. Interaction map
 
@@ -320,6 +325,7 @@ bottom-center creation bar and a right-edge zoom rail.
 | `Ctrl/Cmd+Alt+B` | Toggle right sidebar |
 | `Ctrl/Cmd+,` | Settings |
 | `Alt+←/→` | Navigate note history |
+| `F2` | Rename selected file or folder inline in the sidebar |
 
 Other behaviors: drag-and-drop to move files, right-click context menus
 everywhere, `[[` and `#` autocomplete, tab completion in the quick switcher.

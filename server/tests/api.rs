@@ -2706,3 +2706,132 @@ async fn canvas_files_listed_and_excluded_from_graph() {
     .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
+
+#[tokio::test]
+async fn rename_folder_moves_children_and_rewrites_links_and_canvases() {
+    let app = fixture();
+    app.write_note("docs/Alpha.md", "# Alpha\n\n[[Beta]]\n");
+    app.write_note("docs/sub/Beta.md", "# Beta\n");
+    app.write_note(
+        "other.md",
+        "# Other\n\n[[docs/Alpha]] and [[docs/Alpha#Head|alias]] and ![[docs/Alpha]]\n",
+    );
+    fs::write(
+        app.vault_root().join("board.canvas"),
+        r##"{
+  "nodes": [
+    { "id": "n1", "type": "file", "file": "docs/Alpha.md", "x": 0, "y": 0, "width": 200, "height": 100 },
+    { "id": "n2", "type": "file", "file": "other.md", "x": 300, "y": 0, "width": 200, "height": 100 }
+  ],
+  "edges": []
+}
+"##,
+    )
+    .unwrap();
+    fs::create_dir_all(app.vault_root().join("archive")).unwrap();
+    let cookie = login(&app.router).await;
+
+    // Rename the folder and rewrite links/canvas refs.
+    let (status, _, renamed) = send(
+        &app.router,
+        with_cookie(
+            json_request(
+                Method::POST,
+                "/api/vaults/main/folders/rename",
+                Some(json!({
+                    "path": "docs",
+                    "targetPath": "guides",
+                    "updateLinks": true,
+                })),
+            ),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(renamed["path"], "guides");
+    assert!(app.vault_root().join("guides/Alpha.md").is_file());
+    assert!(app.vault_root().join("guides/sub/Beta.md").is_file());
+    assert!(!app.vault_root().join("docs").exists());
+
+    let other = fs::read_to_string(app.vault_root().join("other.md")).unwrap();
+    assert!(
+        other.contains("[[guides/Alpha]] and [[guides/Alpha#Head|alias]] and ![[guides/Alpha]]"),
+        "other.md links were not rewritten: {other}"
+    );
+    let alpha = fs::read_to_string(app.vault_root().join("guides/Alpha.md")).unwrap();
+    assert!(
+        alpha.contains("[[Beta]]"),
+        "alpha.md links changed unexpectedly: {alpha}"
+    );
+
+    let canvas = fs::read_to_string(app.vault_root().join("board.canvas")).unwrap();
+    let canvas_json: Value = serde_json::from_str(&canvas).unwrap();
+    assert_eq!(canvas_json["nodes"][0]["file"], "guides/Alpha.md");
+    assert_eq!(canvas_json["nodes"][1]["file"], "other.md");
+
+    // Without updateLinks, the folder moves but links stay untouched.
+    let (status, _, renamed) = send(
+        &app.router,
+        with_cookie(
+            json_request(
+                Method::POST,
+                "/api/vaults/main/folders/rename",
+                Some(json!({
+                    "path": "guides",
+                    "targetPath": "manual",
+                    "updateLinks": false,
+                })),
+            ),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(renamed["path"], "manual");
+    assert!(app.vault_root().join("manual/Alpha.md").is_file());
+    assert_eq!(
+        fs::read_to_string(app.vault_root().join("other.md")).unwrap(),
+        other
+    );
+
+    // Conflict with an existing target folder.
+    let (status, _, _) = send(
+        &app.router,
+        with_cookie(
+            json_request(
+                Method::POST,
+                "/api/vaults/main/folders/rename",
+                Some(json!({ "path": "manual", "targetPath": "archive" })),
+            ),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+
+    // Cross-folder "renames", traversal, files and missing folders are rejected.
+    for (from, to, expected) in [
+        ("manual", "archive/manual", StatusCode::BAD_REQUEST),
+        ("manual", "../escape", StatusCode::BAD_REQUEST),
+        ("manual", ".topaz", StatusCode::BAD_REQUEST),
+        ("other.md", "renamed.md", StatusCode::BAD_REQUEST),
+        ("nope", "nope2", StatusCode::NOT_FOUND),
+    ] {
+        let (status, _, _) = send(
+            &app.router,
+            with_cookie(
+                json_request(
+                    Method::POST,
+                    "/api/vaults/main/folders/rename",
+                    Some(json!({ "path": from, "targetPath": to })),
+                ),
+                &cookie,
+            ),
+        )
+        .await;
+        assert_eq!(status, expected, "rename {from} -> {to}");
+    }
+    assert!(app.vault_root().join("manual/Alpha.md").is_file());
+    assert!(!app.vault_root().join("archive/manual").exists());
+}

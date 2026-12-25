@@ -36,10 +36,10 @@ import {
   useDeleteAttachment,
   useDeleteNote,
   useMoveNote,
+  useRenameFolder,
   useVaultSettings,
 } from '../lib/hooks';
 import {
-  canvasName,
   canvasTitleFromPath,
   displayEntryName,
   fileName,
@@ -53,7 +53,7 @@ import {
 } from '../lib/routes';
 import type { FileEntry } from '../lib/types';
 import { EmptyState } from './EmptyState';
-import { DeleteNoteDialog, MoveDialog, NewFolderDialog, RenameDialog } from './FileDialogs';
+import { DeleteNoteDialog, MoveDialog, NewFolderDialog } from './FileDialogs';
 
 interface FileTreeProps {
   vault: string;
@@ -78,16 +78,22 @@ type TreeMenuState =
   | { kind: 'create'; folder: string; x: number; y: number };
 
 interface FileDialogState {
-  type: 'rename' | 'move' | 'delete';
+  type: 'move' | 'delete';
   path: string;
 }
 
 interface TreeHandlers {
   onOpenNote: (path: string, newTab?: boolean) => void;
+  onStartRename: (path: string) => void;
   onContextMenu: (path: string, event: ReactMouseEvent<HTMLElement>) => void;
   onFolderContextMenu: (folder: string, event: ReactMouseEvent<HTMLElement>) => void;
   onDragStart: (path: string, event: DragEvent<HTMLElement>) => void;
   onDragEnd: () => void;
+}
+
+/** Filename stem shown while editing a note or canvas in the tree. */
+function inlineRenameStem(path: string): string {
+  return isCanvasPath(path) ? canvasTitleFromPath(path) : noteTitleFromPath(path);
 }
 
 function dropFolderFromEvent(event: DragEvent<HTMLElement>): string {
@@ -152,6 +158,7 @@ export function FileTree({
   const bookmarkedSet = useMemo(() => new Set(bookmarkedPaths), [bookmarkedPaths]);
 
   const moveMutation = useMoveNote(vault, onPathMoved, activePath);
+  const renameFolderMutation = useRenameFolder(vault, onPathMoved, activePath);
   const copyMutation = useCopyNote(vault);
   const deleteMutation = useDeleteNote(vault, onPathDeleted);
   const deleteAttachmentMutation = useDeleteAttachment(vault, onPathDeleted);
@@ -244,27 +251,58 @@ export function FileTree({
     [openNote, queryClient, setOperationError, vault],
   );
 
+  const startInlineRename = useCallback((path: string) => {
+    inlineRenameRef.current = path;
+    setInlineRenamePath(path);
+  }, []);
+
   const commitInlineRename = useCallback(
-    async (fromPath: string, value: string) => {
+    async (fromPath: string, value: string, kind: FileEntry['kind']) => {
       if (inlineRenameRef.current !== fromPath) return;
       inlineRenameRef.current = null;
       setInlineRenamePath(null);
       const trimmed = value.trim();
       if (!trimmed) return;
-      const validation = validateEntryName(trimmed);
+      if (kind === 'folder') {
+        const validation = validateEntryName(trimmed);
+        if (validation) {
+          setOperationError(validation);
+          return;
+        }
+        const target = replaceFileName(fromPath, trimmed);
+        if (target === fromPath) return;
+        try {
+          await renameFolderMutation.mutateAsync({ from: fromPath, to: target });
+        } catch (error) {
+          setOperationError(fileOperationErrorMessage(error, 'could not rename folder'));
+        }
+        return;
+      }
+      const name = fileName(fromPath);
+      const canvas = isCanvasPath(name);
+      const extension = canvas
+        ? name.slice(-7)
+        : name.toLowerCase().endsWith('.md')
+          ? name.slice(-3)
+          : '';
+      const stem =
+        extension && trimmed.toLowerCase().endsWith(extension.toLowerCase())
+          ? trimmed.slice(0, -extension.length)
+          : trimmed;
+      const validation = validateEntryName(stem);
       if (validation) {
         setOperationError(validation);
         return;
       }
-      const target = replaceFileName(fromPath, canvasName(trimmed));
+      const target = replaceFileName(fromPath, `${stem}${extension}`);
       if (target === fromPath) return;
       try {
         await moveMutation.mutateAsync({ from: fromPath, to: target });
       } catch (error) {
-        setOperationError(fileOperationErrorMessage(error, 'could not rename canvas'));
+        setOperationError(fileOperationErrorMessage(error, 'could not rename file'));
       }
     },
-    [moveMutation, setOperationError],
+    [moveMutation, renameFolderMutation, setOperationError],
   );
 
   const cancelInlineRename = useCallback(() => {
@@ -316,6 +354,7 @@ export function FileTree({
   const handlers = useMemo<TreeHandlers>(
     () => ({
       onOpenNote: openNote,
+      onStartRename: startInlineRename,
       onContextMenu: (path, event) => {
         event.preventDefault();
         event.stopPropagation();
@@ -349,7 +388,7 @@ export function FileTree({
         setExternalDrag(false);
       },
     }),
-    [openNote, setOperationError],
+    [openNote, setOperationError, startInlineRename],
   );
 
   const handleExternalDrop = useCallback(
@@ -591,7 +630,7 @@ export function FileTree({
           onRename={() => {
             const path = menu.path;
             closeMenu();
-            setDialog({ type: 'rename', path });
+            startInlineRename(path);
           }}
           onCopy={() => {
             const path = menu.path;
@@ -630,6 +669,15 @@ export function FileTree({
           x={menu.x}
           y={menu.y}
           onClose={closeMenu}
+          onRename={
+            menu.folder
+              ? () => {
+                  const folder = menu.folder;
+                  closeMenu();
+                  startInlineRename(folder);
+                }
+              : undefined
+          }
           onNewNote={(folder) => {
             closeMenu();
             void createNoteInFolder(folder);
@@ -650,14 +698,6 @@ export function FileTree({
           vault={vault}
           parent={newFolderParent}
           onClose={() => setNewFolderParent(null)}
-        />
-      ) : null}
-
-      {dialog?.type === 'rename' ? (
-        <RenameDialog
-          path={dialog.path}
-          onMove={moveFile}
-          onClose={() => setDialog(null)}
         />
       ) : null}
 
@@ -849,6 +889,7 @@ interface CreationContextMenuProps {
   x: number;
   y: number;
   onClose: () => void;
+  onRename?: () => void;
   onNewNote: (folder: string) => void;
   onNewFolder: (folder: string) => void;
   onNewCanvas: (folder: string) => void;
@@ -859,18 +900,33 @@ function CreationContextMenu({
   x,
   y,
   onClose,
+  onRename,
   onNewNote,
   onNewFolder,
   onNewCanvas,
 }: CreationContextMenuProps) {
   return (
     <ContextMenuShell
-      label={folder ? `create in ${folder}` : 'create in vault root'}
+      label={folder ? `folder actions for ${folder}` : 'create in vault root'}
       x={x}
       y={y}
-      estimatedHeight={130}
+      estimatedHeight={onRename ? 172 : 130}
       onClose={onClose}
     >
+      {onRename ? (
+        <>
+          <button
+            type="button"
+            role="menuitem"
+            className="topaz-menu-item"
+            onClick={onRename}
+          >
+            <PenLine size={15} aria-hidden="true" />
+            rename
+          </button>
+          <div className="topaz-menu-separator" role="separator" />
+        </>
+      ) : null}
       <button
         type="button"
         role="menuitem"
@@ -913,7 +969,7 @@ interface TreeLevelProps {
   bookmarkedSet: Set<string>;
   handlers: TreeHandlers;
   inlineRenamePath: string | null;
-  onInlineRenameCommit: (path: string, value: string) => void;
+  onInlineRenameCommit: (path: string, value: string, kind: FileEntry['kind']) => void;
   onInlineRenameCancel: () => void;
   revealPath: string | null;
 }
@@ -997,7 +1053,7 @@ interface FolderRowProps {
   bookmarkedSet: Set<string>;
   handlers: TreeHandlers;
   inlineRenamePath: string | null;
-  onInlineRenameCommit: (path: string, value: string) => void;
+  onInlineRenameCommit: (path: string, value: string, kind: FileEntry['kind']) => void;
   onInlineRenameCancel: () => void;
   revealPath: string | null;
 }
@@ -1020,9 +1076,8 @@ function FolderRow({
   const containsActive = Boolean(
     activePath && (activePath === entry.path || activePath.startsWith(`${entry.path}/`)),
   );
-  const containsReveal = Boolean(
-    revealPath && (revealPath === entry.path || revealPath.startsWith(`${entry.path}/`)),
-  );
+  const containsReveal = Boolean(revealPath && revealPath.startsWith(`${entry.path}/`));
+  const renaming = inlineRenamePath === entry.path;
   const [manualOpen, setManualOpen] = useState<boolean | null>(null);
   const open = containsReveal || (manualOpen ?? containsActive);
   const childQuery = useQuery({
@@ -1034,15 +1089,29 @@ function FolderRow({
 
   return (
     <li role="none" data-drop-folder={entry.path}>
-      <button
-        type="button"
+      <div
         role="treeitem"
+        tabIndex={0}
         aria-expanded={open}
         aria-level={depth + 1}
         aria-selected={false}
+        draggable={false}
         data-drop-folder={entry.path}
         data-drop-target={dropTarget === entry.path ? 'true' : undefined}
-        onClick={() => setManualOpen(!open)}
+        onClick={() => {
+          if (renaming) return;
+          setManualOpen(!open);
+        }}
+        onKeyDown={(event) => {
+          if (renaming) return;
+          if (event.key === 'F2') {
+            event.preventDefault();
+            handlers.onStartRename(entry.path);
+          } else if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            setManualOpen(!open);
+          }
+        }}
         onContextMenu={(event) => handlers.onFolderContextMenu(entry.path, event)}
         className="topaz-tree-row gap-1"
         style={{ paddingLeft: `${10 + depth * 16}px` }}
@@ -1054,13 +1123,23 @@ function FolderRow({
             open ? 'rotate-90' : ''
           }`}
         />
-        <span className="min-w-0 flex-1 truncate text-left">{entry.name}</span>
+        {renaming ? (
+          <InlineRenameInput
+            path={entry.path}
+            initialName={entry.name}
+            kind="folder"
+            onCommit={onInlineRenameCommit}
+            onCancel={onInlineRenameCancel}
+          />
+        ) : (
+          <span className="min-w-0 flex-1 truncate text-left">{entry.name}</span>
+        )}
         {(draggingPath || externalDrag) && dropTarget === entry.path ? (
           <span className="topaz-drop-hint">
             {externalDrag && !draggingPath ? 'drop here' : 'move here'}
           </span>
         ) : null}
-      </button>
+      </div>
 
       {open ? (
         childQuery.isPending ? (
@@ -1116,19 +1195,21 @@ interface NoteRowProps {
   bookmarked: boolean;
   handlers: TreeHandlers;
   inlineRenamePath: string | null;
-  onInlineRenameCommit: (path: string, value: string) => void;
+  onInlineRenameCommit: (path: string, value: string, kind: FileEntry['kind']) => void;
   onInlineRenameCancel: () => void;
 }
 
 function InlineRenameInput({
   path,
   initialName,
+  kind,
   onCommit,
   onCancel,
 }: {
   path: string;
   initialName: string;
-  onCommit: (path: string, value: string) => void;
+  kind: FileEntry['kind'];
+  onCommit: (path: string, value: string, kind: FileEntry['kind']) => void;
   onCancel: () => void;
 }) {
   const doneRef = useRef(false);
@@ -1144,7 +1225,7 @@ function InlineRenameInput({
   const commit = () => {
     if (doneRef.current) return;
     doneRef.current = true;
-    onCommit(path, inputRef.current?.value ?? '');
+    onCommit(path, inputRef.current?.value ?? '', kind);
   };
 
   const cancel = () => {
@@ -1209,7 +1290,11 @@ function NoteRow({
         }}
         onKeyDown={(event) => {
           if (renaming) return;
-          if (event.key === 'Enter' || event.key === ' ') {
+          if (event.key === 'F2') {
+            if (attachment) return;
+            event.preventDefault();
+            handlers.onStartRename(entry.path);
+          } else if (event.key === 'Enter' || event.key === ' ') {
             event.preventDefault();
             handlers.onOpenNote(entry.path);
           }
@@ -1228,7 +1313,8 @@ function NoteRow({
         {renaming ? (
           <InlineRenameInput
             path={entry.path}
-            initialName={canvasTitleFromPath(entry.path)}
+            initialName={inlineRenameStem(entry.path)}
+            kind={entry.kind}
             onCommit={onInlineRenameCommit}
             onCancel={onInlineRenameCancel}
           />

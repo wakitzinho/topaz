@@ -4,19 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Folder, FolderOpen, X } from 'lucide-react';
 import { createFolder, fileOperationErrorMessage } from '../lib/api';
 import { invalidateVaultFiles } from '../lib/hooks';
-import {
-  canvasName,
-  canvasTitleFromPath,
-  fileName,
-  isCanvasPath,
-  joinVaultPath,
-  markdownName,
-  noteTitleFromPath,
-  parentDir,
-  replaceFileName,
-  validateEntryName,
-  validateFolderPathInput,
-} from '../lib/routes';
+import { fileName, joinVaultPath, parentDir, validateFolderPathInput } from '../lib/routes';
 import { collectFolders } from '../lib/vaultTree';
 import { Modal } from './Modal';
 
@@ -39,113 +27,6 @@ function DialogCloseButton({
     >
       <X size={16} aria-hidden="true" />
     </button>
-  );
-}
-
-interface RenameDialogProps {
-  path: string;
-  onMove: (from: string, to: string) => Promise<void>;
-  onClose: () => void;
-}
-
-export function RenameDialog({ path, onMove, onClose }: RenameDialogProps) {
-  const canvas = isCanvasPath(path);
-  const [name, setName] = useState(() =>
-    canvas ? canvasTitleFromPath(path) : noteTitleFromPath(path),
-  );
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const dir = parentDir(path);
-
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const validation = validateEntryName(canvas ? name.trim().replace(/\.canvas$/i, '') : name);
-    if (validation) {
-      setError(validation);
-      return;
-    }
-    const nextName = canvas ? canvasName(name.trim()) : markdownName(name.trim());
-    if (nextName === fileName(path)) {
-      setError('name is unchanged');
-      return;
-    }
-    const targetPath = replaceFileName(path, nextName);
-    if (targetPath === path) {
-      setError('name is unchanged');
-      return;
-    }
-    setSubmitting(true);
-    setError(null);
-    try {
-      await onMove(path, targetPath);
-      onClose();
-    } catch (err) {
-      setError(fileOperationErrorMessage(err, 'could not rename file'));
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
-  return (
-    <Modal onClose={submitting ? undefined : onClose} labelledBy="rename-file-title">
-      <div className="topaz-dialog-panel">
-        <DialogCloseButton
-          label="close rename dialog"
-          onClose={onClose}
-          disabled={submitting}
-        />
-        <h2 id="rename-file-title" className="pr-8 text-[15px] font-semibold text-primary">
-          {canvas ? 'Rename canvas' : 'Rename file'}
-        </h2>
-        <p className="mt-1 text-[12px] text-secondary">
-          {dir ? `In ${dir}` : 'In the vault root'}
-        </p>
-        <form className="mt-5" onSubmit={handleSubmit} noValidate>
-          <label
-            htmlFor="rename-file-input"
-            className="mb-1.5 block text-[11px] font-medium uppercase tracking-[0.08em] text-muted"
-          >
-            new name
-          </label>
-          <input
-            id="rename-file-input"
-            className="topaz-input"
-            value={name}
-            onChange={(event) => {
-              setName(event.target.value);
-              setError(null);
-            }}
-            disabled={submitting}
-            data-autofocus
-            aria-invalid={Boolean(error)}
-            aria-describedby={error ? 'rename-file-error' : undefined}
-          />
-          {error ? (
-            <p id="rename-file-error" role="alert" className="mt-2 text-[12px] text-danger">
-              {error}
-            </p>
-          ) : null}
-          <div className="mt-5 flex justify-end gap-2">
-            <button
-              type="button"
-              className="topaz-btn topaz-btn-ghost h-8"
-              onClick={onClose}
-              disabled={submitting}
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="topaz-btn topaz-btn-primary h-8 min-w-[82px]"
-              disabled={submitting}
-            >
-              {submitting ? 'Renaming…' : 'Rename'}
-            </button>
-          </div>
-        </form>
-      </div>
-    </Modal>
   );
 }
 

@@ -164,6 +164,9 @@ Rename behavior: when the vault's `files.updateLinks` setting is on, the
 client sends `updateLinks: true` with the move and the API rewrites
 `[[wikilinks]]`/`![[embeds]]` pointing at the old path across the vault
 (preserving `#heading`/`|alias` suffixes, skipping fenced/inline code).
+Folder renames stay within the same parent; with `updateLinks: true` every
+link and canvas file reference to files inside the folder is rewritten, and
+open tabs and bookmarks for nested paths are remapped client-side.
 With `editor.inlineTitle` off, notes carry no forced H1: creating/moving/
 copying does not normalize a heading into the file. Deleting takes
 `?mode=trash` (move to `.topaz/trash/`, collisions suffixed) or
@@ -187,6 +190,8 @@ GET    /api/vaults/:vault/notes     ?path=          (content + hash + mtime)
 PUT    /api/vaults/:vault/notes     { path, content, baseHash }
 POST   /api/vaults/:vault/notes     { path, content? }
 DELETE /api/vaults/:vault/notes     ?path=&mode=trash|permanent
+POST   /api/vaults/:vault/folders         { path }
+POST   /api/vaults/:vault/folders/rename  { path, targetPath, updateLinks? }
 POST   /api/vaults/:vault/move      { from, to, updateLinks? }
 POST   /api/vaults/:vault/canvases  { path }               (folder or exact .canvas)
 GET    /api/vaults/:vault/canvases  ?path=                 (content + hash + mtime)

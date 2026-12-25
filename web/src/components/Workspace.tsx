@@ -352,14 +352,22 @@ function Workspace({ vault, notePath, graph = false, canvasPath = null }: Worksp
   const handlePathMoved = useCallback(
     (from: string, to: string) => {
       const activePath = activeTabKeyRef.current;
+      const renamePath = (path: string) => {
+        if (path === from) return to;
+        if (path.startsWith(`${from}/`)) return `${to}${path.slice(from.length)}`;
+        return path;
+      };
       setTabs((current) => {
         const withActive =
           activePath && !current.includes(activePath) ? [...current, activePath] : current;
-        const mapped = withActive.map((path) => (path === from ? to : path));
+        const mapped = withActive.map(renamePath);
         return mapped.filter((path, index) => mapped.indexOf(path) === index);
       });
-      if (activePath === from) {
-        navigate(tabRoute(vault, to), { replace: true });
+      if (activePath) {
+        const nextActive = renamePath(activePath);
+        if (nextActive !== activePath) {
+          navigate(tabRoute(vault, nextActive), { replace: true });
+        }
       }
     },
     [navigate, vault],

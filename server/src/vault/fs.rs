@@ -171,6 +171,81 @@ fn validate_folder_relative(rel: &str) -> Result<PathBuf, PathError> {
     Ok(relative)
 }
 
+/// Collect every file path inside `rel_dir` recursively (dot entries and
+/// symlinks skipped, unix-style relative paths).
+pub fn collect_file_paths(root: &Path, rel_dir: &str) -> Result<Vec<String>, PathError> {
+    fn walk(dir: &Path, prefix: &str, out: &mut Vec<String>) {
+        let Ok(entries) = fs::read_dir(dir) else {
+            return;
+        };
+        let mut items: Vec<_> = entries.flatten().collect();
+        items.sort_by_key(|entry| entry.file_name());
+        for entry in items {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.starts_with('.') {
+                continue;
+            }
+            let Ok(file_type) = entry.file_type() else {
+                continue;
+            };
+            if file_type.is_symlink() {
+                continue;
+            }
+            let rel = if prefix.is_empty() {
+                name.clone()
+            } else {
+                format!("{prefix}/{name}")
+            };
+            if file_type.is_dir() {
+                walk(&entry.path(), &rel, out);
+            } else if file_type.is_file() {
+                out.push(rel);
+            }
+        }
+    }
+
+    let dir = resolve_dir(root, rel_dir)?;
+    let base = rel_dir.trim_matches('/');
+    let mut out = Vec::new();
+    walk(&dir, base, &mut out);
+    out.sort();
+    Ok(out)
+}
+
+/// Rename a folder in place (same parent directory), atomically inside the vault.
+pub fn rename_folder(root: &Path, from: &str, to: &str) -> Result<String, PathError> {
+    let from_rel = validate_folder_relative(from)?;
+    let to_rel = validate_folder_relative(to)?;
+    // Renames stay in the same parent so a folder can never be moved into itself.
+    if from_rel.parent() != to_rel.parent() || from_rel == to_rel {
+        return Err(PathError::InvalidPath);
+    }
+    let canonical_root = fs::canonicalize(root)?;
+    let from_candidate = canonical_root.join(&from_rel);
+    let meta = match fs::symlink_metadata(&from_candidate) {
+        Ok(meta) => meta,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Err(PathError::NotFound),
+        Err(err) => return Err(err.into()),
+    };
+    if meta.file_type().is_symlink() {
+        return Err(PathError::NotDirectory);
+    }
+    if !meta.is_dir() {
+        return Err(PathError::NotDirectory);
+    }
+    let from_canonical = ensure_inside(&canonical_root, &from_candidate)?;
+    let target_name = to_rel.file_name().ok_or(PathError::InvalidPath)?;
+    let parent = from_canonical.parent().ok_or(PathError::InvalidPath)?;
+    let to_target = parent.join(target_name);
+    match fs::symlink_metadata(&to_target) {
+        Ok(_) => return Err(PathError::AlreadyExists),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+        Err(err) => return Err(err.into()),
+    }
+    fs::rename(&from_canonical, &to_target)?;
+    Ok(to_rel.to_string_lossy().replace('\\', "/"))
+}
+
 /// Create a folder (and any missing parent folders) inside the vault.
 pub fn create_folder(root: &Path, rel: &str) -> Result<String, PathError> {
     let relative = validate_folder_relative(rel)?;
