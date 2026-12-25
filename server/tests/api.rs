@@ -1859,6 +1859,80 @@ async fn delete_note_moves_to_topaz_trash() {
 }
 
 #[tokio::test]
+async fn delete_attachment_moves_to_topaz_trash_and_permanent_removes() {
+    let app = fixture();
+    fs::create_dir_all(app.vault_root().join("pictures")).unwrap();
+    fs::write(app.vault_root().join("pictures/chart.png"), b"png-bytes").unwrap();
+    let cookie = login(&app.router).await;
+
+    let (status, _, _) = send(
+        &app.router,
+        with_cookie(
+            json_request(
+                Method::DELETE,
+                "/api/vaults/main/attachments?path=pictures%2Fchart.png&mode=trash",
+                None,
+            ),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert!(!app.vault_root().join("pictures/chart.png").exists());
+    assert!(app
+        .vault_root()
+        .join(".topaz/trash/pictures/chart.png")
+        .is_file());
+
+    fs::write(app.vault_root().join("pictures/chart.png"), b"png-again").unwrap();
+    let (status, _, _) = send(
+        &app.router,
+        with_cookie(
+            json_request(
+                Method::DELETE,
+                "/api/vaults/main/attachments?path=pictures%2Fchart.png",
+                None,
+            ),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert!(!app.vault_root().join("pictures/chart.png").exists());
+
+    // Only image attachments can be deleted this way, and only inside the vault.
+    app.write_note("keep.md", "# keep\n");
+    let (status, _, _) = send(
+        &app.router,
+        with_cookie(
+            json_request(
+                Method::DELETE,
+                "/api/vaults/main/attachments?path=keep.md",
+                None,
+            ),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(app.vault_root().join("keep.md").is_file());
+
+    let (status, _, _) = send(
+        &app.router,
+        with_cookie(
+            json_request(
+                Method::DELETE,
+                "/api/vaults/main/attachments?path=pictures%2Fmissing.png",
+                None,
+            ),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
 async fn move_with_update_links_rewrites_wikilinks_vault_wide() {
     let app = fixture();
     app.write_note("Alpha.md", "# Alpha\n");

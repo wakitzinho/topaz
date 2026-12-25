@@ -18,6 +18,7 @@ vi.mock('../lib/api', () => ({
   createFolder: vi.fn(),
   copyNote: vi.fn(),
   deleteNote: vi.fn(),
+  deleteAttachment: vi.fn(),
   createNote: vi.fn(),
   uploadAttachment: vi.fn(),
   moveNote: vi.fn(),

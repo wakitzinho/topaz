@@ -32,7 +32,9 @@ pub fn build_router(state: AppState) -> Router {
         .route("/vaults/{vault}/files", get(vaults::list_files))
         .route(
             "/vaults/{vault}/attachments",
-            post(attachments::upload_attachment).layer(DefaultBodyLimit::max(import_limit)),
+            post(attachments::upload_attachment)
+                .delete(attachments::delete_attachment)
+                .layer(DefaultBodyLimit::max(import_limit)),
         )
         .route(
             "/vaults/{vault}/attachments/{*path}",

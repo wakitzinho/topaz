@@ -4,6 +4,7 @@ import {
   ApiError,
   copyNote,
   createNote,
+  deleteAttachment,
   deleteFont,
   deleteNote,
   getSettings,
@@ -200,6 +201,24 @@ export function useDeleteNote(vault: string, onDeleted?: (path: string) => void)
     onSuccess: (_result, { path }) => {
       queryClient.removeQueries({ queryKey: ['note', vault, path], exact: true });
       clearNoteDraft(vault, path);
+      useBookmarkStore.getState().removeBookmark(vault, path);
+      invalidateVaultFiles(queryClient, vault);
+      onDeleted?.(path);
+    },
+  });
+}
+
+export function useDeleteAttachment(vault: string, onDeleted?: (path: string) => void) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ path, mode }: DeleteNoteVariables) =>
+      deleteAttachment(
+        vault,
+        path,
+        mode ?? cachedSettings(queryClient, vault).files.deleteMode,
+      ),
+    onSuccess: (_result, { path }) => {
       useBookmarkStore.getState().removeBookmark(vault, path);
       invalidateVaultFiles(queryClient, vault);
       onDeleted?.(path);

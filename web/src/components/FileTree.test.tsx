@@ -7,6 +7,7 @@ import { FileTree } from './FileTree';
 import {
   copyNote,
   createNote,
+  deleteAttachment,
   deleteNote,
   listFiles,
   moveNote,
@@ -29,6 +30,7 @@ vi.mock('../lib/api', () => {
     moveNote: vi.fn(),
     copyNote: vi.fn(),
     deleteNote: vi.fn(),
+    deleteAttachment: vi.fn(),
     createNote: vi.fn(),
     uploadAttachment: vi.fn(),
     logout: vi.fn(),
@@ -55,6 +57,7 @@ const mockedListFiles = vi.mocked(listFiles);
 const mockedMoveNote = vi.mocked(moveNote);
 const mockedCopyNote = vi.mocked(copyNote);
 const mockedDeleteNote = vi.mocked(deleteNote);
+const mockedDeleteAttachment = vi.mocked(deleteAttachment);
 const mockedUploadAttachment = vi.mocked(uploadAttachment);
 const mockedCreateNote = vi.mocked(createNote);
 
@@ -126,6 +129,8 @@ beforeEach(() => {
   mockedCopyNote.mockResolvedValue(note('alpha-copy.md', 'alpha'));
   mockedDeleteNote.mockReset();
   mockedDeleteNote.mockResolvedValue(undefined);
+  mockedDeleteAttachment.mockReset();
+  mockedDeleteAttachment.mockResolvedValue(undefined);
   mockedCreateNote.mockReset();
   mockedCreateNote.mockImplementation(async (_vault, payload) =>
     note(payload.path, payload.path),
@@ -212,7 +217,7 @@ describe('FileTree', () => {
       within(menu)
         .getAllByRole('menuitem')
         .map((item) => item.textContent),
-    ).toEqual(['open file in new tab', 'bookmark']);
+    ).toEqual(['open file in new tab', 'bookmark', 'delete picture']);
   });
 
   it('shows an empty state with a new note action', async () => {
@@ -320,6 +325,52 @@ describe('FileTree', () => {
       expect(mockedDeleteNote).toHaveBeenCalledWith('main', 'alpha.md', 'trash');
     });
     expect(onPathDeleted).toHaveBeenCalledWith('alpha.md');
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+  });
+
+  it('deletes a picture after confirmation from the context menu', async () => {
+    mockedListFiles.mockImplementation(async (_vault, path = '') => {
+      if (path === '') {
+        return {
+          path: '',
+          entries: [{ name: 'pictures', path: 'pictures', kind: 'folder' }],
+        };
+      }
+      if (path === 'pictures') {
+        return {
+          path: 'pictures',
+          entries: [
+            { name: 'chart.png', path: 'pictures/chart.png', kind: 'attachment' },
+          ],
+        };
+      }
+      throw new Error(`unexpected path: ${path}`);
+    });
+    const user = userEvent.setup();
+    const onPathDeleted = vi.fn();
+    renderTree(null, { onPathDeleted });
+    await user.click(await screen.findByRole('treeitem', { name: /pictures/ }));
+    const picture = await screen.findByRole('treeitem', { name: /chart\.png/ });
+
+    await user.pointer({ keys: '[MouseRight]', target: picture });
+    await user.click(screen.getByRole('menuitem', { name: 'delete picture' }));
+
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/Delete picture/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Delete chart\.png/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+
+    await waitFor(() => {
+      expect(mockedDeleteAttachment).toHaveBeenCalledWith(
+        'main',
+        'pictures/chart.png',
+        'trash',
+      );
+    });
+    expect(mockedDeleteNote).not.toHaveBeenCalled();
+    expect(onPathDeleted).toHaveBeenCalledWith('pictures/chart.png');
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });

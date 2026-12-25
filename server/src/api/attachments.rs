@@ -3,11 +3,11 @@ use std::path::Path as FsPath;
 
 use axum::body::Body;
 use axum::extract::multipart::MultipartError;
-use axum::extract::{Multipart, Path, State};
+use axum::extract::{Multipart, Path, Query, State};
 use axum::http::{header, HeaderValue, StatusCode};
 use axum::response::Response;
 use axum::Json;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::error::ApiError;
 use crate::vault::fs::{atomic_write, image_mime};
@@ -164,4 +164,48 @@ pub async fn upload_attachment(
         StatusCode::CREATED,
         Json(AttachmentResponse { path: saved_path }),
     ))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct DeleteAttachmentQuery {
+    pub path: Option<String>,
+    pub mode: Option<String>,
+}
+
+/// Delete an image attachment, mirroring note deletion: `mode=trash` moves
+/// it under `.topaz/trash` (restorable from disk), anything else removes it
+/// permanently. Only the exact requested path is removed — the fuzzy
+/// link-resolution fallback used for serving never applies to deletes.
+pub async fn delete_attachment(
+    State(state): State<AppState>,
+    Path(vault_name): Path<String>,
+    Query(query): Query<DeleteAttachmentQuery>,
+) -> Result<StatusCode, ApiError> {
+    let vault = state.find_vault(&vault_name).ok_or(ApiError::NotFound)?;
+    let mode = query.mode.unwrap_or_else(|| "permanent".to_string());
+    if !matches!(mode.as_str(), "trash" | "permanent") {
+        return Err(ApiError::BadRequest(
+            "mode must be trash or permanent".into(),
+        ));
+    }
+    let path = query
+        .path
+        .filter(|path| !path.is_empty())
+        .ok_or_else(|| ApiError::BadRequest("path query parameter is required".into()))?;
+    if path.starts_with(".topaz/") || path == ".topaz" {
+        return Err(ApiError::BadRequest("cannot delete topaz metadata".into()));
+    }
+    require_image_mime(&path)?;
+    tokio::task::spawn_blocking(move || -> Result<(), ApiError> {
+        let (relative, canonical) = resolve_existing_file(&vault.root, &path)?;
+        if mode == "trash" {
+            crate::api::notes::move_to_trash(&vault.root, &relative, &canonical)?;
+        } else {
+            fs::remove_file(canonical)?;
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|err| ApiError::Internal(anyhow::Error::new(err)))??;
+    Ok(StatusCode::NO_CONTENT)
 }

@@ -220,7 +220,11 @@ pub async fn create_note(
     }
 }
 
-fn move_to_trash(root: &FsPath, relative: &FsPath, canonical: &FsPath) -> Result<(), ApiError> {
+pub(crate) fn move_to_trash(
+    root: &FsPath,
+    relative: &FsPath,
+    canonical: &FsPath,
+) -> Result<(), ApiError> {
     crate::graph::ensure_graph_config(root)?;
     let trash = crate::settings::trash_dir(root);
     match fs::symlink_metadata(&trash) {

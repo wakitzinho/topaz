@@ -289,11 +289,19 @@ export function MoveDialog({ vault, path, onMove, onClose }: MoveDialogProps) {
 interface DeleteNoteDialogProps {
   path: string;
   deleteMode?: 'trash' | 'permanent';
+  /** 'note' by default; pictures reuse this dialog with their own label. */
+  kindLabel?: string;
   onDelete: (path: string) => Promise<void>;
   onClose: () => void;
 }
 
-export function DeleteNoteDialog({ path, deleteMode, onDelete, onClose }: DeleteNoteDialogProps) {
+export function DeleteNoteDialog({
+  path,
+  deleteMode,
+  kindLabel = 'note',
+  onDelete,
+  onClose,
+}: DeleteNoteDialogProps) {
   const toTrash = deleteMode === 'trash';
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -306,7 +314,7 @@ export function DeleteNoteDialog({ path, deleteMode, onDelete, onClose }: Delete
       await onDelete(path);
       onClose();
     } catch (err) {
-      setError(fileOperationErrorMessage(err, 'could not delete note'));
+      setError(fileOperationErrorMessage(err, `could not delete ${kindLabel}`));
     } finally {
       setSubmitting(false);
     }
@@ -321,7 +329,7 @@ export function DeleteNoteDialog({ path, deleteMode, onDelete, onClose }: Delete
           disabled={submitting}
         />
         <h2 id="delete-note-title" className="pr-8 text-[15px] font-semibold text-primary">
-          Delete note
+          Delete {kindLabel}
         </h2>
         <p className="mt-1 text-[12px] text-secondary">
           {toTrash

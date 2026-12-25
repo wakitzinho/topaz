@@ -24,6 +24,7 @@ import { collectDroppedFiles, uploadDroppedFiles } from '../lib/dropFiles';
 import {
   invalidateVaultFiles,
   useCopyNote,
+  useDeleteAttachment,
   useDeleteNote,
   useMoveNote,
   useVaultSettings,
@@ -133,6 +134,7 @@ export function FileTree({
   const moveMutation = useMoveNote(vault, onPathMoved, activePath);
   const copyMutation = useCopyNote(vault);
   const deleteMutation = useDeleteNote(vault, onPathDeleted);
+  const deleteAttachmentMutation = useDeleteAttachment(vault, onPathDeleted);
   const settingsQuery = useVaultSettings(vault);
   const confirmBeforeDelete = settingsQuery.data?.files.confirmBeforeDelete ?? true;
   const deleteMode = settingsQuery.data?.files.deleteMode ?? 'trash';
@@ -199,9 +201,13 @@ export function FileTree({
   const deleteFile = useCallback(
     async (path: string) => {
       setOperationError(null);
-      await deleteMutation.mutateAsync({ path });
+      if (isImagePath(path)) {
+        await deleteAttachmentMutation.mutateAsync({ path });
+      } else {
+        await deleteMutation.mutateAsync({ path });
+      }
     },
-    [deleteMutation, setOperationError],
+    [deleteAttachmentMutation, deleteMutation, setOperationError],
   );
 
   const handlers = useMemo<TreeHandlers>(
@@ -483,7 +489,12 @@ export function FileTree({
               setDialog({ type: 'delete', path });
             } else {
               void deleteFile(path).catch((error) =>
-                setOperationError(fileOperationErrorMessage(error, 'could not delete note')),
+                setOperationError(
+                  fileOperationErrorMessage(
+                    error,
+                    `could not delete ${isImagePath(path) ? 'picture' : 'note'}`,
+                  ),
+                ),
               );
             }
           }}
@@ -515,6 +526,7 @@ export function FileTree({
         <DeleteNoteDialog
           path={dialog.path}
           deleteMode={deleteMode}
+          kindLabel={isImagePath(dialog.path) ? 'picture' : 'note'}
           onDelete={deleteFile}
           onClose={() => setDialog(null)}
         />
@@ -632,20 +644,16 @@ function FileContextMenu({
         />
         {bookmarked ? 'remove bookmark' : 'bookmark'}
       </button>
-      {!attachment ? (
-        <>
-          <div className="topaz-menu-separator" role="separator" />
-          <button
-            type="button"
-            role="menuitem"
-            className="topaz-menu-item topaz-menu-item-danger"
-            onClick={onDelete}
-          >
-            <Trash2 size={15} aria-hidden="true" />
-            delete note
-          </button>
-        </>
-      ) : null}
+      <div className="topaz-menu-separator" role="separator" />
+      <button
+        type="button"
+        role="menuitem"
+        className="topaz-menu-item topaz-menu-item-danger"
+        onClick={onDelete}
+      >
+        <Trash2 size={15} aria-hidden="true" />
+        {attachment ? 'delete picture' : 'delete note'}
+      </button>
     </div>,
     document.body,
   );

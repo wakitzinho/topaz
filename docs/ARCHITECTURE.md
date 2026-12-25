@@ -193,6 +193,7 @@ GET    /api/vaults/:vault/graph/settings
 PUT    /api/vaults/:vault/graph/settings
 GET    /api/vaults/:vault/attachments/*path
 POST   /api/vaults/:vault/attachments      (multipart image)
+DELETE /api/vaults/:vault/attachments      ?path=&mode=trash|permanent
 
 GET    /api/events                 (SSE)
 GET    /healthz

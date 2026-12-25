@@ -154,6 +154,17 @@ export function deleteNote(
   });
 }
 
+export function deleteAttachment(
+  vault: string,
+  path: string,
+  mode: DeleteMode = 'permanent',
+): Promise<void> {
+  const params = new URLSearchParams({ path, mode });
+  return request<void>(`/api/vaults/${encodeURIComponent(vault)}/attachments?${params.toString()}`, {
+    method: 'DELETE',
+  });
+}
+
 export async function getSettings(vault: string): Promise<VaultSettings> {
   const settings = await request<unknown>(
     `/api/vaults/${encodeURIComponent(vault)}/settings`,
