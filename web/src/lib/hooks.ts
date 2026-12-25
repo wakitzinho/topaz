@@ -1,11 +1,80 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { ApiError, copyNote, createNote, deleteNote, logout, moveNote } from './api';
+import {
+  ApiError,
+  copyNote,
+  createNote,
+  deleteFont,
+  deleteNote,
+  getSettings,
+  logout,
+  moveNote,
+  putSettings,
+  uploadFont,
+} from './api';
 import { clearNoteDraft, getNoteDraft } from './noteDrafts';
 import { registerMovedNotePath } from './noteMoves';
 import { copyPathFor, noteTitleFromPath, untitledPath } from './routes';
+import { DEFAULT_SETTINGS } from './settings';
+import type { CustomFont, DeleteMode, VaultSettings } from './settings';
 import { useBookmarkStore } from './bookmarks';
 import type { Note, SessionResponse } from './types';
+
+export function settingsQueryKey(vault: string): string[] {
+  return ['settings', vault];
+}
+
+/** Per-vault settings from `.topaz/settings.json` (defaults until loaded). */
+export function useVaultSettings(vault: string | null) {
+  return useQuery({
+    queryKey: vault ? settingsQueryKey(vault) : ['settings', null],
+    queryFn: () => getSettings(vault ?? ''),
+    enabled: Boolean(vault),
+    retry: false,
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
+  });
+}
+
+export function useUpdateSettings(vault: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (settings: VaultSettings) => putSettings(vault, settings),
+    onSuccess: (saved) => {
+      queryClient.setQueryData(settingsQueryKey(vault), saved);
+    },
+  });
+}
+
+export function useUploadFont(vault: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (file: File) => uploadFont(vault, file),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: settingsQueryKey(vault) });
+    },
+  });
+}
+
+export function useDeleteFont(vault: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (font: CustomFont) => deleteFont(vault, font.file),
+    onSuccess: (settings) => {
+      queryClient.setQueryData(settingsQueryKey(vault), settings);
+    },
+  });
+}
+
+/** Read cached settings without subscribing (for mutation payloads). */
+export function cachedSettings(
+  queryClient: ReturnType<typeof useQueryClient>,
+  vault: string,
+): VaultSettings {
+  return (
+    queryClient.getQueryData<VaultSettings>(settingsQueryKey(vault)) ?? DEFAULT_SETTINGS
+  );
+}
 
 export function invalidateVaultFiles(
   queryClient: ReturnType<typeof useQueryClient>,
@@ -22,12 +91,13 @@ export function useCreateNote(vault: string, onCreated?: (note: Note) => void) {
 
   return useMutation({
     mutationFn: async (): Promise<Note> => {
+      const inlineTitle = cachedSettings(queryClient, vault).editor.inlineTitle;
       for (let index = 1; index <= 20; index += 1) {
         try {
           const path = untitledPath(index);
           return await createNote(vault, {
             path,
-            content: `# ${noteTitleFromPath(path)}\n`,
+            content: inlineTitle ? `# ${noteTitleFromPath(path)}\n` : '',
           });
         } catch (error) {
           if (error instanceof ApiError && error.status === 409) {
@@ -61,15 +131,20 @@ export function useMoveNote(
   return useMutation({
     mutationFn: ({ from, to }: MoveNoteVariables) => {
       const draft = getNoteDraft(vault, from);
+      const updateLinks = cachedSettings(queryClient, vault).files.updateLinks;
       const payload =
         draft === undefined
-          ? { path: from, targetPath: to }
-          : { path: from, targetPath: to, content: draft };
+          ? { path: from, targetPath: to, updateLinks }
+          : { path: from, targetPath: to, content: draft, updateLinks };
       return moveNote(vault, payload);
     },
     onSuccess: (note, { from }) => {
       queryClient.removeQueries({ queryKey: ['note', vault, from], exact: true });
       queryClient.setQueryData(['note', vault, note.path], note);
+      if (cachedSettings(queryClient, vault).files.updateLinks) {
+        // Other notes' contents changed on disk; don't serve stale caches.
+        void queryClient.invalidateQueries({ queryKey: ['note', vault] });
+      }
       useBookmarkStore.getState().moveBookmark(vault, from, note.path);
       if (activePath === from) {
         registerMovedNotePath(from, note.path, {
@@ -111,12 +186,18 @@ export function useCopyNote(vault: string) {
   });
 }
 
+interface DeleteNoteVariables {
+  path: string;
+  mode?: DeleteMode;
+}
+
 export function useDeleteNote(vault: string, onDeleted?: (path: string) => void) {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (path: string) => deleteNote(vault, path),
-    onSuccess: (_result, path) => {
+    mutationFn: ({ path, mode }: DeleteNoteVariables) =>
+      deleteNote(vault, path, mode ?? cachedSettings(queryClient, vault).files.deleteMode),
+    onSuccess: (_result, { path }) => {
       queryClient.removeQueries({ queryKey: ['note', vault, path], exact: true });
       clearNoteDraft(vault, path);
       useBookmarkStore.getState().removeBookmark(vault, path);

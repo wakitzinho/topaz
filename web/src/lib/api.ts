@@ -1,5 +1,8 @@
 import type { GraphData, GraphSettings } from './graph';
 import type { ImportFile } from './folderImport';
+import { normalizeSettings } from './settings';
+import type { CustomFont, DeleteMode, VaultSettings } from './settings';
+export type { CustomFont, DeleteMode, VaultSettings } from './settings';
 import type {
   ConflictPayload,
   FilesResponse,
@@ -139,8 +142,50 @@ export function createNote(
   });
 }
 
-export function deleteNote(vault: string, path: string): Promise<void> {
-  return request<void>(noteQuery(vault, path), { method: 'DELETE' });
+export function deleteNote(
+  vault: string,
+  path: string,
+  mode: DeleteMode = 'permanent',
+): Promise<void> {
+  const params = new URLSearchParams({ path, mode });
+  return request<void>(`/api/vaults/${encodeURIComponent(vault)}/notes?${params.toString()}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function getSettings(vault: string): Promise<VaultSettings> {
+  const settings = await request<unknown>(
+    `/api/vaults/${encodeURIComponent(vault)}/settings`,
+  );
+  return normalizeSettings(settings);
+}
+
+export async function putSettings(
+  vault: string,
+  settings: VaultSettings,
+): Promise<VaultSettings> {
+  const saved = await request<unknown>(
+    `/api/vaults/${encodeURIComponent(vault)}/settings`,
+    { method: 'PUT', body: settings },
+  );
+  return normalizeSettings(saved);
+}
+
+export function uploadFont(vault: string, file: File): Promise<CustomFont> {
+  const form = new FormData();
+  form.append('file', file, file.name);
+  return request<CustomFont>(`/api/vaults/${encodeURIComponent(vault)}/settings/fonts`, {
+    method: 'POST',
+    form,
+  });
+}
+
+export async function deleteFont(vault: string, file: string): Promise<VaultSettings> {
+  const settings = await request<unknown>(
+    `/api/vaults/${encodeURIComponent(vault)}/settings/fonts/${encodeURIComponent(file)}`,
+    { method: 'DELETE' },
+  );
+  return normalizeSettings(settings);
 }
 
 export function createFolder(vault: string, path: string): Promise<FolderResponse> {
@@ -152,7 +197,7 @@ export function createFolder(vault: string, path: string): Promise<FolderRespons
 
 export function moveNote(
   vault: string,
-  payload: { path: string; targetPath: string; content?: string },
+  payload: { path: string; targetPath: string; content?: string; updateLinks?: boolean },
 ): Promise<Note> {
   return request<Note>(`/api/vaults/${encodeURIComponent(vault)}/notes/move`, {
     method: 'POST',

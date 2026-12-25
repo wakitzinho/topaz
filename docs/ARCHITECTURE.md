@@ -70,9 +70,13 @@ tells all open clients (the saving client skips its own echo via a client id).
   and sends it through the import endpoint. Both endpoints reject existing
   names with `409`; imports are capped by `TOPAZ_MAX_UPLOAD_MB`. The filesystem
   remains the source of truth.
-- Every vault gets a hidden `.topaz/` metadata folder. For now it contains
-  only `graph.json` with the graph view settings, created with defaults when
-  missing and never exposed through the file tree.
+- Every vault gets a hidden `.topaz/` metadata folder. It contains
+  `graph.json` (graph view settings) and `settings.json` (per-vault UI
+  settings: accent color, editor font/size, inline-title/spellcheck/
+  line-length, startup/focus/link/delete behaviour, plus uploaded custom
+  fonts), created with defaults when missing and never exposed through the
+  file tree. Uploaded fonts live in `.topaz/fonts/` and deleted notes in
+  `.topaz/trash/` (same hidden folder, so both stay out of the tree/index).
 - All paths are relative, unix-style, inside a vault.
 - **Path guard**: reject absolute paths, `..`, NUL bytes; canonicalize the
   parent and verify `starts_with(canonical_vault_root)`; never follow a symlink
@@ -146,8 +150,14 @@ the source, then unique basename match; `[[folder/Note]]`, `[[Note#Heading]]`
 and `[[Note|alias]]` are supported. Unresolved links are kept so the UI can
 show them as dashed links.
 
-Rename behavior: moving a note offers "update links?" in the UI; the API does
-the rewrite across the vault when accepted.
+Rename behavior: when the vault's `files.updateLinks` setting is on, the
+client sends `updateLinks: true` with the move and the API rewrites
+`[[wikilinks]]`/`![[embeds]]` pointing at the old path across the vault
+(preserving `#heading`/`|alias` suffixes, skipping fenced/inline code).
+With `editor.inlineTitle` off, notes carry no forced H1: creating/moving/
+copying does not normalize a heading into the file. Deleting takes
+`?mode=trash` (move to `.topaz/trash/`, collisions suffixed) or
+`mode=permanent` (default for back-compat).
 
 ## 6. API surface
 
@@ -166,8 +176,13 @@ GET    /api/vaults/:vault/files     ?path=          (children of a folder)
 GET    /api/vaults/:vault/notes     ?path=          (content + hash + mtime)
 PUT    /api/vaults/:vault/notes     { path, content, baseHash }
 POST   /api/vaults/:vault/notes     { path, content? }
-DELETE /api/vaults/:vault/notes     ?path=
+DELETE /api/vaults/:vault/notes     ?path=&mode=trash|permanent
 POST   /api/vaults/:vault/move      { from, to, updateLinks? }
+GET    /api/vaults/:vault/settings
+PUT    /api/vaults/:vault/settings
+POST   /api/vaults/:vault/settings/fonts        (multipart font upload)
+GET    /api/vaults/:vault/settings/fonts/*file
+DELETE /api/vaults/:vault/settings/fonts/*file
 
 GET    /api/vaults/:vault/search    ?q=&limit=
 GET    /api/vaults/:vault/tags

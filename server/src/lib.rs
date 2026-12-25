@@ -3,7 +3,9 @@ pub mod auth;
 pub mod config;
 pub mod error;
 pub mod graph;
+pub mod links;
 pub mod markdown;
+pub mod settings;
 pub mod vault;
 
 use std::sync::{Arc, RwLock};

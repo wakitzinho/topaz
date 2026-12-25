@@ -8,7 +8,9 @@ use axum::Json;
 use serde::{Deserialize, Serialize};
 
 use crate::error::ApiError;
+use crate::links::{collect_note_paths, rewrite_wikilinks};
 use crate::markdown::{extract_title, normalize_note_heading};
+use crate::settings::read_settings;
 use crate::vault::fs::{atomic_write, content_hash, copy_note, move_note, mtime_millis};
 use crate::vault::path_guard::{resolve_existing_note, resolve_note_for_write, PathError};
 use crate::AppState;
@@ -32,6 +34,13 @@ pub struct ConflictResponse {
 #[derive(Debug, Deserialize)]
 pub struct NoteQuery {
     pub path: Option<String>,
+    pub mode: Option<String>,
+}
+
+fn inline_title_enabled(root: &FsPath) -> bool {
+    read_settings(root)
+        .map(|settings| settings.editor.inline_title)
+        .unwrap_or(true)
 }
 
 fn require_path(query: NoteQuery) -> Result<String, ApiError> {
@@ -170,7 +179,11 @@ pub async fn create_note(
 
         let raw_content = payload.content.unwrap_or_default();
         let content = if raw_content.trim().is_empty() {
-            format!("# {}\n", title_for_path(&payload.path))
+            if inline_title_enabled(&vault.root) {
+                format!("# {}\n", title_for_path(&payload.path))
+            } else {
+                String::new()
+            }
         } else {
             raw_content
         };
@@ -207,16 +220,80 @@ pub async fn create_note(
     }
 }
 
+fn move_to_trash(root: &FsPath, relative: &FsPath, canonical: &FsPath) -> Result<(), ApiError> {
+    crate::graph::ensure_graph_config(root)?;
+    let trash = crate::settings::trash_dir(root);
+    match fs::symlink_metadata(&trash) {
+        Ok(meta) if meta.file_type().is_symlink() || !meta.is_dir() => {
+            return Err(ApiError::BadRequest(
+                ".topaz/trash is not a plain directory".into(),
+            ));
+        }
+        Ok(_) => {}
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            fs::create_dir(&trash)?;
+        }
+        Err(err) => return Err(err.into()),
+    }
+    let mut destination = trash.join(relative);
+    if let Some(parent) = destination.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    if destination.exists() {
+        let stem = destination
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("note")
+            .to_string();
+        let ext = destination
+            .extension()
+            .and_then(|s| s.to_str())
+            .unwrap_or("md")
+            .to_string();
+        let parent = destination
+            .parent()
+            .map(|p| p.to_path_buf())
+            .unwrap_or_else(|| trash.clone());
+        let mut counter = 2;
+        loop {
+            let candidate = parent.join(format!("{stem} ({counter}).{ext}"));
+            if !candidate.exists() {
+                destination = candidate;
+                break;
+            }
+            counter += 1;
+        }
+    }
+    fs::rename(canonical, &destination)?;
+    Ok(())
+}
+
 pub async fn delete_note(
     State(state): State<AppState>,
     Path(vault_name): Path<String>,
     Query(query): Query<NoteQuery>,
 ) -> Result<StatusCode, ApiError> {
     let vault = state.find_vault(&vault_name).ok_or(ApiError::NotFound)?;
+    let mode = query
+        .mode
+        .clone()
+        .unwrap_or_else(|| "permanent".to_string());
+    if !matches!(mode.as_str(), "trash" | "permanent") {
+        return Err(ApiError::BadRequest(
+            "mode must be trash or permanent".into(),
+        ));
+    }
     let path = require_path(query)?;
+    if path.starts_with(".topaz/") || path == ".topaz" {
+        return Err(ApiError::BadRequest("cannot delete topaz metadata".into()));
+    }
     tokio::task::spawn_blocking(move || -> Result<(), ApiError> {
-        let (_, canonical) = resolve_existing_note(&vault.root, &path)?;
-        fs::remove_file(canonical)?;
+        let (relative, canonical) = resolve_existing_note(&vault.root, &path)?;
+        if mode == "trash" {
+            move_to_trash(&vault.root, &relative, &canonical)?;
+        } else {
+            fs::remove_file(canonical)?;
+        }
         Ok(())
     })
     .await
@@ -237,6 +314,7 @@ pub struct MoveNoteRequest {
     pub path: String,
     pub target_path: String,
     pub content: Option<String>,
+    pub update_links: Option<bool>,
 }
 
 fn title_for_path(rel: &str) -> String {
@@ -276,11 +354,30 @@ pub async fn move_note_handler(
     Json(payload): Json<MoveNoteRequest>,
 ) -> Result<Json<NoteResponse>, ApiError> {
     let vault = state.find_vault(&vault_name).ok_or(ApiError::NotFound)?;
+    if payload.target_path.starts_with(".topaz/") {
+        return Err(ApiError::BadRequest(
+            "cannot move notes into topaz metadata".into(),
+        ));
+    }
+    let update_links = payload.update_links.unwrap_or(false);
     let note = tokio::task::spawn_blocking(move || -> Result<NoteResponse, ApiError> {
+        let paths_before_move = if update_links {
+            collect_note_paths(&vault.root)
+        } else {
+            Vec::new()
+        };
         let source_title = title_for_path(&payload.path);
         let moved_to = move_note(&vault.root, &payload.path, &payload.target_path)?;
-        if payload.content.is_some() || source_title != title_for_path(&moved_to) {
-            write_normalized_heading(&vault.root, &moved_to, payload.content.as_deref())?;
+        if inline_title_enabled(&vault.root) {
+            if payload.content.is_some() || source_title != title_for_path(&moved_to) {
+                write_normalized_heading(&vault.root, &moved_to, payload.content.as_deref())?;
+            }
+        } else if let Some(content) = payload.content.as_deref() {
+            let (_, target) = resolve_existing_note(&vault.root, &moved_to)?;
+            atomic_write(&target, content.as_bytes())?;
+        }
+        if update_links {
+            rewrite_wikilinks(&vault.root, &payload.path, &moved_to, &paths_before_move);
         }
         note_from_disk(&vault.root, &moved_to)?.ok_or(ApiError::NotFound)
     })
@@ -297,7 +394,9 @@ pub async fn copy_note_handler(
     let vault = state.find_vault(&vault_name).ok_or(ApiError::NotFound)?;
     let note = tokio::task::spawn_blocking(move || -> Result<NoteResponse, ApiError> {
         let copied_to = copy_note(&vault.root, &payload.path, &payload.target_path)?;
-        write_normalized_heading(&vault.root, &copied_to, None)?;
+        if inline_title_enabled(&vault.root) {
+            write_normalized_heading(&vault.root, &copied_to, None)?;
+        }
         note_from_disk(&vault.root, &copied_to)?.ok_or(ApiError::NotFound)
     })
     .await

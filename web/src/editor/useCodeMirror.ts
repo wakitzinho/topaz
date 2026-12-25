@@ -16,10 +16,11 @@ import { highlightSelectionMatches, searchKeymap } from '@codemirror/search';
 import { tags } from '@lezer/highlight';
 import { livePreview } from './livePreview';
 
+// Heading sizes scale with --font-size-content (16px default: 28/22/18/16).
 const topazHighlight = HighlightStyle.define([
   {
     tag: tags.heading1,
-    fontSize: '28px',
+    fontSize: 'calc(var(--font-size-content, 16px) * 1.75)',
     fontWeight: '600',
     lineHeight: '1.25',
     letterSpacing: '-0.01em',
@@ -27,7 +28,7 @@ const topazHighlight = HighlightStyle.define([
   },
   {
     tag: tags.heading2,
-    fontSize: '22px',
+    fontSize: 'calc(var(--font-size-content, 16px) * 1.375)',
     fontWeight: '600',
     lineHeight: '1.3',
     letterSpacing: '-0.01em',
@@ -35,7 +36,7 @@ const topazHighlight = HighlightStyle.define([
   },
   {
     tag: tags.heading3,
-    fontSize: '18px',
+    fontSize: 'calc(var(--font-size-content, 16px) * 1.125)',
     fontWeight: '600',
     lineHeight: '1.35',
     letterSpacing: '-0.01em',
@@ -43,7 +44,7 @@ const topazHighlight = HighlightStyle.define([
   },
   {
     tag: [tags.heading4, tags.heading5, tags.heading6],
-    fontSize: '16px',
+    fontSize: 'var(--font-size-content, 16px)',
     fontWeight: '600',
     lineHeight: '1.4',
     letterSpacing: '-0.01em',
@@ -59,7 +60,7 @@ const topazHighlight = HighlightStyle.define([
   {
     tag: tags.monospace,
     fontFamily: 'var(--font-mono)',
-    fontSize: '13px',
+    fontSize: 'calc(var(--font-size-content, 16px) * 0.8125)',
     color: 'var(--text-primary)',
   },
   { tag: tags.quote, color: 'var(--text-secondary)' },
@@ -106,6 +107,7 @@ const topazTheme = EditorView.theme(
 interface UseCodeMirrorOptions {
   initialDoc: string;
   onChange: (doc: string) => void;
+  spellcheck?: boolean;
   /** Resolve image/attachment targets to loadable URLs. */
   resolveImageSrc?: (target: string) => string | undefined;
   /** Resolve a `#tag` (without `#`) to its color group color, if any. */
@@ -126,6 +128,9 @@ export function useCodeMirror(options: UseCodeMirrorOptions): CodeMirrorControll
   const onChangeRef = useRef(options.onChange);
   const resolveImageSrcRef = useRef(options.resolveImageSrc);
   const resolveTagColorRef = useRef(options.resolveTagColor);
+  // Captured at editor creation; the parent remounts the editor (key change)
+  // when the spellcheck setting toggles, so this never needs to reconfigure.
+  const spellcheckRef = useRef(options.spellcheck);
   const suppressChangeRef = useRef(false);
   const livePreviewCompartmentRef = useRef(new Compartment());
 
@@ -182,7 +187,7 @@ export function useCodeMirror(options: UseCodeMirrorOptions): CodeMirrorControll
         }),
         EditorView.contentAttributes.of({
           'aria-label': 'markdown editor',
-          spellcheck: 'true',
+          spellcheck: spellcheckRef.current === false ? 'false' : 'true',
         }),
         keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap]),
       ],

@@ -1,3 +1,4 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -6,8 +7,12 @@ import {
   Route,
   Routes,
   useLocation,
+  useNavigate,
 } from 'react-router-dom';
-import { getSession } from '../lib/api';
+import { createNote, getSession, getSettings, listVaults } from '../lib/api';
+import { ApiError } from '../lib/api';
+import { noteRoute, noteTitleFromPath, untitledPath, vaultRoute } from '../lib/routes';
+import { applySettingsToDocument, getLastOpen } from '../lib/settings';
 import { EmptyState } from '../components/EmptyState';
 import { GemMark } from '../components/GemMark';
 import { HomePage } from '../components/HomePage';
@@ -87,6 +92,93 @@ function LoginRoute() {
   return <LoginPage />;
 }
 
+let startupCreateStarted = false;
+
+/**
+ * Root route: honour the last vault's files/startup setting. "vault picker"
+ * (default) and any failure land on HomePage; in-app "all vaults" navigation
+ * passes showPicker state so it is never bounced back.
+ */
+function StartupGate() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const showPicker = Boolean(
+    (location.state as { showPicker?: unknown } | null)?.showPicker,
+  );
+  const lastOpen = useMemo(() => getLastOpen(), []);
+  const [createFailed, setCreateFailed] = useState(false);
+
+  const vaultsQuery = useQuery({
+    queryKey: ['vaults'],
+    queryFn: listVaults,
+    retry: false,
+    enabled: !showPicker && Boolean(lastOpen),
+  });
+  const vaultKnown = Boolean(
+    lastOpen && vaultsQuery.data?.vaults.some((v) => v.name === lastOpen.vault),
+  );
+  const settingsQuery = useQuery({
+    queryKey: lastOpen ? ['settings', lastOpen.vault] : ['settings', null],
+    queryFn: () => getSettings(lastOpen?.vault ?? ''),
+    retry: false,
+    enabled: !showPicker && vaultKnown,
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
+  });
+
+  useEffect(() => {
+    if (settingsQuery.data && lastOpen) {
+      applySettingsToDocument(settingsQuery.data, lastOpen.vault);
+    }
+  }, [lastOpen, settingsQuery.data]);
+
+  const startup = settingsQuery.data?.files.startup;
+  const creating = useRef(false);
+
+  useEffect(() => {
+    if (showPicker || createFailed || !lastOpen || startup !== 'new-note') return;
+    if (startupCreateStarted || creating.current) return;
+    creating.current = true;
+    startupCreateStarted = true;
+    const inlineTitle = settingsQuery.data?.editor.inlineTitle ?? true;
+    void (async () => {
+      for (let index = 1; index <= 20; index += 1) {
+        const path = untitledPath(index);
+        try {
+          const note = await createNote(lastOpen.vault, {
+            path,
+            content: inlineTitle ? `# ${noteTitleFromPath(path)}\n` : '',
+          });
+          navigate(noteRoute(lastOpen.vault, note.path), { replace: true });
+          return;
+        } catch (error) {
+          if (error instanceof ApiError && error.status === 409) continue;
+          setCreateFailed(true);
+          return;
+        }
+      }
+      setCreateFailed(true);
+    })();
+  }, [createFailed, lastOpen, navigate, settingsQuery.data?.editor.inlineTitle, showPicker, startup]);
+
+  if (showPicker || createFailed) return <HomePage />;
+  if (!lastOpen) return <HomePage />;
+  if (vaultsQuery.isPending || (vaultKnown && settingsQuery.isPending)) {
+    return <FullScreenLoading />;
+  }
+  if (!vaultKnown || settingsQuery.isError) return <HomePage />;
+  if (startup === 'last-opened') {
+    return (
+      <Navigate
+        to={lastOpen.path ? noteRoute(lastOpen.vault, lastOpen.path) : vaultRoute(lastOpen.vault)}
+        replace
+      />
+    );
+  }
+  if (startup === 'new-note') return <FullScreenLoading />;
+  return <HomePage />;
+}
+
 export function App() {
   return (
     <BrowserRouter>
@@ -96,7 +188,7 @@ export function App() {
           path="/"
           element={
             <AuthGate>
-              <HomePage />
+              <StartupGate />
             </AuthGate>
           }
         />

@@ -24,6 +24,21 @@ vi.mock('../lib/api', () => {
     deleteNote: vi.fn(),
     createNote: vi.fn(),
     logout: vi.fn(),
+    getSettings: vi.fn(async () => ({
+      appearance: { accent: '#e8a33d', fontFamily: 'Inter', fontSize: 16 },
+      editor: { inlineTitle: true, spellcheck: true, readableLineLength: true },
+      files: {
+        startup: 'vault-picker',
+        focusNewTabs: true,
+        updateLinks: true,
+        confirmBeforeDelete: true,
+        deleteMode: 'trash',
+      },
+      customFonts: [],
+    })),
+    putSettings: vi.fn(),
+    uploadFont: vi.fn(),
+    deleteFont: vi.fn(),
     fileOperationErrorMessage: vi.fn((_error: unknown, fallback: string) => fallback),
   };
 });
@@ -286,7 +301,7 @@ describe('FileTree', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
 
     await waitFor(() => {
-      expect(mockedDeleteNote).toHaveBeenCalledWith('main', 'alpha.md');
+      expect(mockedDeleteNote).toHaveBeenCalledWith('main', 'alpha.md', 'trash');
     });
     expect(onPathDeleted).toHaveBeenCalledWith('alpha.md');
     await waitFor(() => {
@@ -312,6 +327,7 @@ describe('FileTree', () => {
       expect(mockedMoveNote).toHaveBeenCalledWith('main', {
         path: 'alpha.md',
         targetPath: 'renamed.md',
+        updateLinks: true,
       });
     });
     expect(onPathMoved).toHaveBeenCalledWith('alpha.md', 'renamed.md');
@@ -337,6 +353,7 @@ describe('FileTree', () => {
       expect(mockedMoveNote).toHaveBeenCalledWith('main', {
         path: 'alpha.md',
         targetPath: 'docs/alpha.md',
+        updateLinks: true,
       });
     });
     expect(onPathMoved).toHaveBeenCalledWith('alpha.md', 'docs/alpha.md');
@@ -376,6 +393,7 @@ describe('FileTree', () => {
       expect(mockedMoveNote).toHaveBeenCalledWith('main', {
         path: 'alpha.md',
         targetPath: 'docs/alpha.md',
+        updateLinks: true,
       });
     });
 
@@ -391,6 +409,7 @@ describe('FileTree', () => {
       expect(mockedMoveNote).toHaveBeenCalledWith('main', {
         path: 'docs/child.md',
         targetPath: 'child.md',
+        updateLinks: true,
       });
     });
     expect(onPathMoved).toHaveBeenCalledWith('alpha.md', 'docs/alpha.md');

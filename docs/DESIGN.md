@@ -111,7 +111,7 @@ Rules:
 | Meta/status | 11px / 1.4         | 400    |
 | UI default  | 13px / 1.5         | 400    |
 | UI emphasis | 13px / 1.5         | 500    |
-| Editor body | 15px / 1.65        | 400    |
+| Editor body | 16px / 1.65 (per-vault setting, 12-24px) | 400 |
 | H1          | 28px / 1.25        | 600    |
 | H2          | 22px / 1.3         | 600    |
 | H3          | 18px / 1.35        | 600    |

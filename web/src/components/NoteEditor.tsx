@@ -15,7 +15,7 @@ import { textStats } from '../lib/format';
 import { colorForTag, normalizeGraphSettings } from '../lib/graph';
 import type { ColorGroup } from '../lib/graph';
 import type { SaveStatus, TextStats } from '../lib/format';
-import { invalidateVaultFiles } from '../lib/hooks';
+import { cachedSettings, invalidateVaultFiles } from '../lib/hooks';
 import { clearNoteDraft, setNoteDraft } from '../lib/noteDrafts';
 import { consumeMovedNotePath } from '../lib/noteMoves';
 import {
@@ -48,6 +48,13 @@ interface NoteEditorProps {
   onStatusChange: (status: SaveStatus) => void;
   onStatsChange: (stats: TextStats) => void;
   onPathMoved?: (from: string, to: string) => void;
+  /** When false, notes carry no forced H1: the filename is the title. */
+  inlineTitle?: boolean;
+  spellcheck?: boolean;
+}
+
+function composeForMode(inlineTitle: boolean, title: string, body: string): string {
+  return inlineTitle ? composeNoteContent(title, body) : body;
 }
 
 interface CommitTitleOptions {
@@ -62,12 +69,19 @@ export function NoteEditor({
   onStatusChange,
   onStatsChange,
   onPathMoved,
+  inlineTitle = true,
+  spellcheck = true,
 }: NoteEditorProps) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
 
-  const initial = parseNoteContent(initialNote.content, path);
-  const initialCanonical = composeNoteContent(initial.title, initial.body);
+  const initial = inlineTitle
+    ? parseNoteContent(initialNote.content, path)
+    : {
+        title: noteTitleFromPath(path),
+        body: initialNote.content.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n'),
+      };
+  const initialCanonical = composeForMode(inlineTitle, initial.title, initial.body);
 
   const [status, setStatusState] = useState<SaveStatus>('saved');
   const [conflict, setConflictState] = useState<ConflictPayload | null>(null);
@@ -229,7 +243,7 @@ export function NoteEditor({
       }
       const clean = sanitizeNoteTitle(raw);
       const oldStem = currentStemRef.current;
-      const desiredContent = composeNoteContent(clean, bodyRef.current);
+      const desiredContent = composeForMode(inlineTitle, clean, bodyRef.current);
 
       if (clean !== raw) {
         titleRef.current = clean;
@@ -261,19 +275,20 @@ export function NoteEditor({
         if (conflictRef.current) {
           titleRef.current = oldStem;
           setTitleState(oldStem);
-          const restored = composeNoteContent(oldStem, bodyRef.current);
+          const restored = composeForMode(inlineTitle, oldStem, bodyRef.current);
           latestContentRef.current = restored;
           setNoteDraft(vault, path, restored);
           setStatus('conflict');
           return;
         }
-        const finalContent = composeNoteContent(clean, bodyRef.current);
+        const finalContent = composeForMode(inlineTitle, clean, bodyRef.current);
         latestContentRef.current = finalContent;
         setNoteDraft(vault, path, finalContent);
         const moved = await moveNote(vault, {
           path,
           targetPath,
           content: finalContent,
+          updateLinks: cachedSettings(queryClient, vault).files.updateLinks,
         });
         baseHashRef.current = moved.hash;
         savedContentRef.current = moved.content;
@@ -286,6 +301,9 @@ export function NoteEditor({
         queryClient.setQueryData(['note', vault, moved.path], moved);
         useBookmarkStore.getState().moveBookmark(vault, path, moved.path);
         invalidateVaultFiles(queryClient, vault);
+        if (cachedSettings(queryClient, vault).files.updateLinks) {
+          void queryClient.invalidateQueries({ queryKey: ['note', vault] });
+        }
         clearNoteDraft(vault, path);
         setStatus('saved');
         if (
@@ -312,7 +330,7 @@ export function NoteEditor({
         ) {
           titleRef.current = oldStem;
           setTitleState(oldStem);
-          const fallbackContent = composeNoteContent(oldStem, bodyRef.current);
+          const fallbackContent = composeForMode(inlineTitle, oldStem, bodyRef.current);
           latestContentRef.current = fallbackContent;
           setNoteDraft(vault, path, fallbackContent);
           if (fallbackContent !== savedContentRef.current) {
@@ -321,7 +339,7 @@ export function NoteEditor({
         } else {
           titleRef.current = oldStem;
           setTitleState(oldStem);
-          const restored = composeNoteContent(oldStem, bodyRef.current);
+          const restored = composeForMode(inlineTitle, oldStem, bodyRef.current);
           latestContentRef.current = restored;
           setNoteDraft(vault, path, restored);
           if (mountedRef.current) {
@@ -344,6 +362,7 @@ export function NoteEditor({
     [
       clearTimer,
       clearTitleTimer,
+      inlineTitle,
       navigate,
       path,
       queryClient,
@@ -384,7 +403,7 @@ export function NoteEditor({
     (value: string) => {
       titleRef.current = value;
       setTitleState(value);
-      const content = composeNoteContent(value, bodyRef.current);
+      const content = composeForMode(inlineTitle, value, bodyRef.current);
       latestContentRef.current = content;
       setNoteDraft(vault, path, content);
       reportStats(content);
@@ -414,13 +433,13 @@ export function NoteEditor({
         }, TITLE_SYNC_DELAY_MS);
       }
     },
-    [clearTimer, clearTitleTimer, path, reportStats, scheduleSave, setStatus, vault],
+    [clearTimer, clearTitleTimer, inlineTitle, path, reportStats, scheduleSave, setStatus, vault],
   );
 
   const handleBodyChange = useCallback(
     (doc: string) => {
       bodyRef.current = doc;
-      const content = composeNoteContent(titleRef.current, doc);
+      const content = composeForMode(inlineTitle, titleRef.current, doc);
       latestContentRef.current = content;
       setNoteDraft(vault, path, content);
       reportStats(content);
@@ -452,7 +471,7 @@ export function NoteEditor({
       }
       scheduleSave();
     },
-    [clearTimer, clearTitleTimer, path, reportStats, scheduleSave, setStatus, vault],
+    [clearTimer, clearTitleTimer, inlineTitle, path, reportStats, scheduleSave, setStatus, vault],
   );
 
   const resolveImageSrc = useCallback(
@@ -483,6 +502,7 @@ export function NoteEditor({
     onChange: handleBodyChange,
     resolveImageSrc,
     resolveTagColor,
+    spellcheck,
   });
 
   // Flush pending edits when leaving the note (tab switch, close, or rename).
@@ -516,7 +536,7 @@ export function NoteEditor({
         if (moved) {
           const destination = moved.path;
           let content = latestContentRef.current;
-          if (moved.title) {
+          if (moved.title && inlineTitle) {
             content = withNoteTitle(content, moved.title, destination);
           }
           const expected = moved.content ?? savedContentRef.current;
@@ -554,12 +574,13 @@ export function NoteEditor({
         if (clean !== oldStem) {
           const targetPath = replaceFileName(cleanupPath, markdownName(clean));
           if (targetPath !== cleanupPath) {
-            const content = composeNoteContent(clean, bodyRef.current);
+            const content = composeForMode(inlineTitle, clean, bodyRef.current);
             try {
               const movedNote = await moveNote(vault, {
                 path: cleanupPath,
                 targetPath,
                 content,
+                updateLinks: cachedSettings(queryClient, vault).files.updateLinks,
               });
               baseHashRef.current = movedNote.hash;
               savedContentRef.current = movedNote.content;
@@ -583,7 +604,7 @@ export function NoteEditor({
           }
         }
 
-        const content = composeNoteContent(oldStem, bodyRef.current);
+        const content = composeForMode(inlineTitle, oldStem, bodyRef.current);
         if (content !== savedContentRef.current) {
           try {
             const updated = await putNote(vault, {
@@ -602,7 +623,7 @@ export function NoteEditor({
       };
       void run();
     };
-  }, [path, queryClient, vault]);
+  }, [inlineTitle, path, queryClient, vault]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -647,8 +668,13 @@ export function NoteEditor({
       return;
     }
     const disk = current.current;
-    const parsed = parseNoteContent(disk.content, path);
-    const canonical = composeNoteContent(parsed.title, parsed.body);
+    const parsed = inlineTitle
+      ? parseNoteContent(disk.content, path)
+      : {
+          title: noteTitleFromPath(path),
+          body: disk.content.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n'),
+        };
+    const canonical = composeForMode(inlineTitle, parsed.title, parsed.body);
     baseHashRef.current = disk.hash;
     savedContentRef.current = disk.content;
     latestContentRef.current = canonical;
@@ -669,7 +695,7 @@ export function NoteEditor({
     } else {
       setStatus('saved');
     }
-  }, [navigate, path, queryClient, reportStats, scheduleSave, setContent, setStatus, vault]);
+  }, [inlineTitle, navigate, path, queryClient, reportStats, scheduleSave, setContent, setStatus, vault]);
 
   const handleSaveCopy = useCallback(async () => {
     if (copyBusy) return;
@@ -679,7 +705,9 @@ export function NoteEditor({
       for (let attempt = 1; attempt <= 5; attempt += 1) {
         const copyPath = copyPathFor(path, attempt);
         const copyTitle = noteTitleFromPath(copyPath);
-        const copyContent = withNoteTitle(latestContentRef.current, copyTitle, copyPath);
+        const copyContent = inlineTitle
+          ? withNoteTitle(latestContentRef.current, copyTitle, copyPath)
+          : latestContentRef.current;
         try {
           const copy = await createNote(vault, {
             path: copyPath,
@@ -703,7 +731,7 @@ export function NoteEditor({
     } finally {
       setCopyBusy(false);
     }
-  }, [copyBusy, navigate, path, queryClient, vault]);
+  }, [copyBusy, inlineTitle, navigate, path, queryClient, vault]);
 
   const deleted = conflict !== null && !conflict.current;
 
@@ -773,6 +801,7 @@ export function NoteEditor({
         </div>
       ) : null}
 
+      {inlineTitle ? (
       <div className="topaz-note-heading">
         <span className="topaz-note-heading-hash" aria-hidden="true">
           #
@@ -791,7 +820,7 @@ export function NoteEditor({
             if (
               clean !== currentStemRef.current ||
               raw !== clean ||
-              composeNoteContent(clean, bodyRef.current) !== savedContentRef.current
+              composeForMode(inlineTitle, clean, bodyRef.current) !== savedContentRef.current
             ) {
               void commitTitleRef.current(raw, { restoreFocus: false });
             }
@@ -805,7 +834,7 @@ export function NoteEditor({
               clearTitleTimer();
               titleRef.current = currentStemRef.current;
               setTitleState(currentStemRef.current);
-              const restored = composeNoteContent(currentStemRef.current, bodyRef.current);
+              const restored = composeForMode(inlineTitle, currentStemRef.current, bodyRef.current);
               latestContentRef.current = restored;
               setNoteDraft(vault, path, restored);
               event.currentTarget.blur();
@@ -813,6 +842,7 @@ export function NoteEditor({
           }}
         />
       </div>
+      ) : null}
 
       <div
         ref={containerRef}
