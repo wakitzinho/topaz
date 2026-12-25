@@ -12,6 +12,7 @@ import { syntaxTree } from '@codemirror/language';
 import { insertNewlineContinueMarkupCommand } from '@codemirror/lang-markdown';
 import type { SyntaxNode, Tree } from '@lezer/common';
 import { isImagePath } from '../lib/attachments';
+import { copyToClipboard } from '../lib/clipboard';
 
 /**
  * Obsidian-style live preview for the markdown editor.
@@ -459,6 +460,76 @@ class TableWidget extends WidgetType {
   }
 }
 
+class CodeBlockWidget extends WidgetType {
+  constructor(
+    readonly source: string,
+    readonly code: string,
+    readonly lang: string,
+    readonly from: number,
+  ) {
+    super();
+  }
+  override eq(other: WidgetType): boolean {
+    return (
+      other instanceof CodeBlockWidget &&
+      other.source === this.source &&
+      other.lang === this.lang
+    );
+  }
+  override get estimatedHeight(): number {
+    return Math.max(1, this.code.split('\n').length) * 20 + 64;
+  }
+  override toDOM(view: EditorView): HTMLElement {
+    const wrap = document.createElement('div');
+    wrap.className = 'cm-code-block';
+
+    const header = document.createElement('div');
+    header.className = 'cm-code-block-header';
+    const lang = document.createElement('span');
+    lang.className = 'cm-code-block-lang';
+    lang.textContent = this.lang || 'code';
+    const copy = document.createElement('button');
+    copy.type = 'button';
+    copy.className = 'cm-code-block-copy';
+    copy.textContent = 'copy';
+    copy.setAttribute('aria-label', 'copy code');
+    copy.title = 'copy code';
+    copy.addEventListener('mousedown', (event) => event.preventDefault());
+    copy.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      void copyToClipboard(this.code).then((ok) => {
+        if (!ok) return;
+        copy.textContent = 'copied';
+        copy.classList.add('is-copied');
+        window.setTimeout(() => {
+          if (!copy.isConnected) return;
+          copy.textContent = 'copy';
+          copy.classList.remove('is-copied');
+        }, 1400);
+      });
+    });
+    header.append(lang, copy);
+
+    const pre = document.createElement('pre');
+    pre.className = 'cm-code-block-pre';
+    const code = document.createElement('code');
+    code.textContent = this.code;
+    pre.appendChild(code);
+    wrap.append(header, pre);
+    wrap.title = 'click to edit';
+    wrap.addEventListener('mousedown', (event) => {
+      if ((event.target as HTMLElement).closest('.cm-code-block-copy')) return;
+      event.preventDefault();
+      revealRange(view, this.from);
+    });
+    return wrap;
+  }
+  override ignoreEvent(): boolean {
+    return true;
+  }
+}
+
 class FrontmatterWidget extends WidgetType {
   constructor(
     readonly source: string,
@@ -798,7 +869,13 @@ export function buildLivePreviewDecorations(
           top.next += 1;
           listMarks.push({ from: node.from, to: node.to, text: `${current}.`, kind: 'number' });
         } else {
-          listMarks.push({ from: node.from, to: node.to, text: '•', kind: 'bullet' });
+          const depth = Math.max(0, listStack.length - 1);
+          listMarks.push({
+            from: node.from,
+            to: node.to,
+            text: depth % 2 === 1 ? '◦' : '•',
+            kind: 'bullet',
+          });
         }
       } else if (name === 'TaskMarker') {
         const raw = text.slice(node.from, node.to);
@@ -891,14 +968,50 @@ export function buildLivePreviewDecorations(
   /* Fenced and indented code blocks */
   for (const fence of fences) {
     const active = blockActive(fence.from, fence.to);
-    for (const lineNo of linesBetween(fence.from, fence.to)) lineDeco(lineNo, 'cm-code-line');
     if (!active) {
-      for (const fenceMark of fence.marks) hide(fenceMark.from, fenceMark.to);
-      if (fence.info) mark(fence.info.from, fence.info.to, 'cm-code-info');
+      const firstLine = doc.lineAt(fence.from);
+      const lastLine = doc.lineAt(Math.max(fence.from, fence.to - 1));
+      const closingMark = fence.marks.length > 1 ? fence.marks[fence.marks.length - 1] : null;
+      const lastContentLine = closingMark
+        ? doc.lineAt(closingMark.from).number - 1
+        : lastLine.number;
+      const codeLines: string[] = [];
+      for (let n = firstLine.number + 1; n <= lastContentLine; n += 1) {
+        codeLines.push(doc.line(n).text);
+      }
+      const lang = fence.info ? text.slice(fence.info.from, fence.info.to).trim() : '';
+      add(
+        firstLine.from,
+        lastLine.to,
+        Decoration.replace({
+          block: true,
+          widget: new CodeBlockWidget(
+            text.slice(firstLine.from, lastLine.to),
+            codeLines.join('\n'),
+            lang,
+            fence.from,
+          ),
+        }),
+      );
+      continue;
     }
+    const fenceLines = linesBetween(fence.from, fence.to);
+    fenceLines.forEach((lineNo, index) => {
+      const classes = ['cm-code-line'];
+      if (index === 0) classes.push('cm-code-line-first');
+      if (index === fenceLines.length - 1) classes.push('cm-code-line-last');
+      lineDeco(lineNo, classes.join(' '));
+    });
+    if (fence.info) mark(fence.info.from, fence.info.to, 'cm-code-info');
   }
   for (const block of codeBlocks) {
-    for (const lineNo of linesBetween(block.from, block.to)) lineDeco(lineNo, 'cm-code-line');
+    const blockLines = linesBetween(block.from, block.to);
+    blockLines.forEach((lineNo, index) => {
+      const classes = ['cm-code-line'];
+      if (index === 0) classes.push('cm-code-line-first');
+      if (index === blockLines.length - 1) classes.push('cm-code-line-last');
+      lineDeco(lineNo, classes.join(' '));
+    });
   }
 
   /* Lists */
@@ -1321,17 +1434,64 @@ function toggleTaskOnCursorLine(view: EditorView): boolean {
 
 const LIST_LINE_RE = /^(\s*)(?:[-*+]|\d+[.)])\s/;
 
-function indentListLines(view: EditorView, direction: 1 | -1): boolean {
+export function indentSelection(view: EditorView, direction: 1 | -1): boolean {
   const { state } = view;
-  const firstLine = state.doc.lineAt(state.selection.main.from).number;
-  const lastLine = state.doc.lineAt(state.selection.main.to).number;
+  const main = state.selection.main;
+  const firstLineNo = state.doc.lineAt(main.from).number;
+  let lastLineNo = state.doc.lineAt(main.to).number;
+  // A selection ending at the start of a line should not indent that line.
+  if (main.to > main.from && state.doc.lineAt(main.to).from === main.to) {
+    lastLineNo = Math.max(firstLineNo, lastLineNo - 1);
+  }
+  const lines = [];
+  for (let n = firstLineNo; n <= lastLineNo; n += 1) lines.push(state.doc.line(n));
+  const isList = lines.some((line) => LIST_LINE_RE.test(line.text));
+  const indentLines = isList || !main.empty || lastLineNo > firstLineNo;
+
+  if (direction === 1) {
+    if (!indentLines) {
+      view.dispatch({
+        changes: { from: main.from, insert: '  ' },
+        selection: { anchor: main.from + 2 },
+        scrollIntoView: true,
+        userEvent: 'input',
+      });
+      return true;
+    }
+    const changes = lines.map((line) => ({ from: line.from, to: line.from, insert: '  ' }));
+    view.dispatch({ changes, userEvent: 'input' });
+    return true;
+  }
+
+  if (!indentLines) {
+    const line = lines[0];
+    const leading = /^( {1,2}|\t)/.exec(line.text);
+    if (leading) {
+      view.dispatch({
+        changes: { from: line.from, to: line.from + leading[1].length, insert: '' },
+        userEvent: 'input',
+      });
+      return true;
+    }
+    const beforeStart = Math.max(line.from, main.from - 2);
+    const before = state.doc.sliceString(beforeStart, main.from);
+    if (before.endsWith('  ')) {
+      view.dispatch({
+        changes: { from: main.from - 2, to: main.from, insert: '' },
+        userEvent: 'input',
+      });
+    } else if (before.endsWith(' ') || before.endsWith('\t')) {
+      view.dispatch({
+        changes: { from: main.from - 1, to: main.from, insert: '' },
+        userEvent: 'input',
+      });
+    }
+    return true;
+  }
+
   const changes: Array<{ from: number; to: number; insert: string }> = [];
-  for (let n = firstLine; n <= lastLine; n += 1) {
-    const line = state.doc.line(n);
-    if (!LIST_LINE_RE.test(line.text)) continue;
-    if (direction === 1) {
-      changes.push({ from: line.from, to: line.from, insert: '  ' });
-    } else if (line.text.startsWith('  ')) {
+  for (const line of lines) {
+    if (line.text.startsWith('  ')) {
       changes.push({ from: line.from, to: line.from + 2, insert: '' });
     } else if (line.text.startsWith('\t')) {
       changes.push({ from: line.from, to: line.from + 1, insert: '' });
@@ -1339,8 +1499,7 @@ function indentListLines(view: EditorView, direction: 1 | -1): boolean {
       changes.push({ from: line.from, to: line.from + 1, insert: '' });
     }
   }
-  if (changes.length === 0) return false;
-  view.dispatch({ changes });
+  if (changes.length > 0) view.dispatch({ changes, userEvent: 'input' });
   return true;
 }
 
@@ -1427,8 +1586,8 @@ export const livePreviewKeymap = Prec.highest(
     { key: 'Mod-i', run: (view) => toggleWrap(view, '*') },
     { key: 'Mod-Enter', run: toggleTaskOnCursorLine },
     { key: 'Enter', run: handleMarkdownEnter },
-    { key: 'Tab', run: (view) => indentListLines(view, 1) },
-    { key: 'Shift-Tab', run: (view) => indentListLines(view, -1) },
+    { key: 'Tab', run: (view) => indentSelection(view, 1) },
+    { key: 'Shift-Tab', run: (view) => indentSelection(view, -1) },
   ]),
 );
 

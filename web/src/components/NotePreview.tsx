@@ -1,7 +1,8 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { resolveAttachmentSrc } from '../editor/livePreview';
 import { isImagePath } from '../lib/attachments';
+import { copyToClipboard } from '../lib/clipboard';
 import { calloutCategory, parseMarkdownBlocks } from '../lib/markdownPreview';
 import type { MarkdownBlock } from '../lib/markdownPreview';
 
@@ -324,6 +325,46 @@ function renderInline(text: string, keyPrefix: string, ctx: InlineContext): Reac
   return out;
 }
 
+function CodeBlock({ lang, code }: { lang: string; code: string }) {
+  const [copied, setCopied] = useState(false);
+  const timerRef = useRef<number | null>(null);
+
+  useEffect(
+    () => () => {
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    },
+    [],
+  );
+
+  const handleCopy = async () => {
+    const ok = await copyToClipboard(code);
+    if (!ok) return;
+    setCopied(true);
+    if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    timerRef.current = window.setTimeout(() => setCopied(false), 1400);
+  };
+
+  return (
+    <div className="topaz-md-code-block">
+      <div className="topaz-md-code-header">
+        <span className="topaz-md-code-lang">{lang || 'code'}</span>
+        <button
+          type="button"
+          className={`topaz-md-code-copy${copied ? ' is-copied' : ''}`}
+          onClick={() => void handleCopy()}
+          aria-label={copied ? 'code copied' : 'copy code'}
+          title={copied ? 'copied' : 'copy code'}
+        >
+          {copied ? 'copied' : 'copy'}
+        </button>
+      </div>
+      <pre className="topaz-md-code" data-lang={lang || undefined}>
+        <code>{code}</code>
+      </pre>
+    </div>
+  );
+}
+
 function renderBlocks(blocks: MarkdownBlock[], ctx: InlineContext, keyPrefix = 'b'): ReactNode[] {
   return blocks.map((block, index) => {
     const key = `${keyPrefix}-${index}`;
@@ -348,11 +389,7 @@ function renderBlocks(blocks: MarkdownBlock[], ctx: InlineContext, keyPrefix = '
       case 'paragraph':
         return <p key={key}>{renderInline(block.text, `${key}-p`, ctx)}</p>;
       case 'code':
-        return (
-          <pre key={key} className="topaz-md-code" data-lang={block.lang || undefined}>
-            <code>{block.code}</code>
-          </pre>
-        );
+        return <CodeBlock key={key} lang={block.lang} code={block.code} />;
       case 'quote':
         return (
           <blockquote key={key} className="topaz-md-quote">
@@ -382,7 +419,11 @@ function renderBlocks(blocks: MarkdownBlock[], ctx: InlineContext, keyPrefix = '
         const items = block.items.map((item, itemIndex) => (
           <li
             key={itemIndex}
-            style={item.depth > 0 ? { marginLeft: `${item.depth * 12}px` } : undefined}
+            style={{
+              marginLeft: item.depth > 0 ? `${item.depth * 12}px` : undefined,
+              listStyleType:
+                !block.ordered && item.depth % 2 === 1 ? 'circle' : undefined,
+            }}
             className={item.checked === undefined ? undefined : 'topaz-md-task'}
           >
             {item.checked === undefined ? null : (

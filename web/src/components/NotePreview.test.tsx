@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { NotePreview } from './NotePreview';
 
 describe('NotePreview', () => {
@@ -58,6 +58,34 @@ describe('NotePreview', () => {
     const table = container.querySelector('table');
     expect(table?.querySelectorAll('th')).toHaveLength(2);
     expect(table?.querySelector('td')?.textContent).toBe('apples');
+  });
+
+  it('copies code blocks and uses hollow markers for nested bullets', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    const original = navigator.clipboard;
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+    try {
+      const { container } = render(
+        <NotePreview source={'```ts\nconst a = 1;\n```\n\n- top\n  - nested\n'} />,
+      );
+      expect(container.querySelector('.topaz-md-code-lang')?.textContent).toBe('ts');
+      const button = screen.getByRole('button', { name: 'copy code' });
+      fireEvent.click(button);
+      await waitFor(() => expect(writeText).toHaveBeenCalledWith('const a = 1;'));
+      expect(button).toHaveTextContent('copied');
+
+      const items = container.querySelectorAll('li');
+      expect(items[0]).not.toHaveAttribute('style', expect.stringContaining('circle'));
+      expect(items[1].getAttribute('style')).toContain('circle');
+    } finally {
+      Object.defineProperty(navigator, 'clipboard', {
+        value: original,
+        configurable: true,
+      });
+    }
   });
 
   it('makes wikilinks and vault links clickable', () => {

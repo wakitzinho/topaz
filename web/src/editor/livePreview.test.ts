@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Compartment, EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import type { Decoration } from '@codemirror/view';
@@ -8,6 +8,7 @@ import {
   buildLivePreviewDecorations,
   calloutMeta,
   handleMarkdownEnter,
+  indentSelection,
   livePreview,
   parseFrontmatter,
   resolveAttachmentSrc,
@@ -190,21 +191,76 @@ describe('live preview decorations', () => {
     expect(summaries.some((e) => e.attributes?.class?.includes('cm-table-source-line'))).toBe(true);
   });
 
-  it('renders horizontal rules, fenced code and links', () => {
+  it('renders horizontal rules, fenced code blocks and links', () => {
     expect(widgetsOfKind(FULL_DOC, 'HorizontalRuleWidget')).toHaveLength(1);
 
-    const summaries = summarize(FULL_DOC);
+    const codeBlocks = widgetsOfKind(FULL_DOC, 'CodeBlockWidget');
+    expect(codeBlocks).toHaveLength(1);
+    expect(codeBlocks[0].widget).toMatchObject({
+      code: 'const answer = 42;',
+      lang: 'ts',
+    });
+
+    // With the cursor inside the fence, raw source lines are shown instead.
+    const codeAt = FULL_DOC.indexOf('const answer');
+    expect(widgetsOfKind(FULL_DOC, 'CodeBlockWidget', codeAt)).toHaveLength(0);
+    const summaries = summarize(FULL_DOC, codeAt);
     expect(summaries.some((e) => e.attributes?.class?.includes('cm-code-line'))).toBe(true);
     expect(summaries.some((e) => e.kind === 'cm-code-info')).toBe(true);
 
     const hidden = hiddenRanges(FULL_DOC);
-    expect(hidden).toContain('```');
     // Link syntax (brackets, parens, URL) is hidden away from the cursor.
     expect(hidden).toContain('[');
     expect(hidden).toContain(']');
     expect(hidden).toContain('(');
     expect(hidden).toContain(')');
     expect(hidden).toContain('https://example.com');
+  });
+
+  it('uses a hollow bullet for indented list items', () => {
+    const doc = '- top\n  - nested\n    - deep\n\nparagraph';
+    const bullets = widgetsOfKind(doc, 'BulletWidget', doc.length);
+    expect(bullets.map((b) => b.innerText)).toEqual(['•', '◦', '•']);
+  });
+
+  it('mounts code blocks with a copy button', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    const original = navigator.clipboard;
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+    const parent = document.createElement('div');
+    document.body.appendChild(parent);
+    const doc = '```ts\nconst a = 1;\n```\n\nafter';
+    const view = new EditorView({
+      parent,
+      state: EditorState.create({
+        doc,
+        selection: { anchor: doc.length },
+        extensions: [
+          markdown({ base: markdownLanguage, addKeymap: false }),
+          livePreview(),
+        ],
+      }),
+    });
+    try {
+      expect(parent.querySelector('.cm-code-block')).toBeTruthy();
+      expect(parent.querySelector('.cm-code-block-lang')?.textContent).toBe('ts');
+      const button = parent.querySelector('.cm-code-block-copy') as HTMLButtonElement;
+      expect(button).toBeTruthy();
+      button.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(writeText).toHaveBeenCalledWith('const a = 1;');
+      expect(button.textContent).toBe('copied');
+    } finally {
+      view.destroy();
+      parent.remove();
+      Object.defineProperty(navigator, 'clipboard', {
+        value: original,
+        configurable: true,
+      });
+    }
   });
 
   it('renders wikilink aliases, tags and highlights', () => {
@@ -476,6 +532,40 @@ describe('handleMarkdownEnter', () => {
     const result = runEnter('- item\n- ');
     expect(result.handled).toBe(true);
     expect(result.doc).toBe('- item\n');
+  });
+});
+
+describe('indentSelection', () => {
+  function runIndent(doc: string, anchor: number, head: number, direction: 1 | -1) {
+    const parent = document.createElement('div');
+    document.body.appendChild(parent);
+    const view = new EditorView({
+      parent,
+      state: EditorState.create({
+        doc,
+        selection: { anchor, head },
+        extensions: [markdown({ base: markdownLanguage, addKeymap: false })],
+      }),
+    });
+    try {
+      indentSelection(view, direction);
+      return view.state.doc.toString();
+    } finally {
+      view.destroy();
+      parent.remove();
+    }
+  }
+
+  it('inserts two spaces at the cursor outside lists', () => {
+    expect(runIndent('hello', 5, 5, 1)).toBe('hello  ');
+    expect(runIndent('hello', 2, 2, 1)).toBe('he  llo');
+  });
+
+  it('indents and dedents list lines', () => {
+    expect(runIndent('- one', 5, 5, 1)).toBe('  - one');
+    expect(runIndent('  - one', 7, 7, -1)).toBe('- one');
+    expect(runIndent('- one\n- two', 0, 11, 1)).toBe('  - one\n  - two');
+    expect(runIndent('  - one\n  - two', 0, 15, -1)).toBe('- one\n- two');
   });
 });
 
