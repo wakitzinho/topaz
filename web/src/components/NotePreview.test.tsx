@@ -71,11 +71,12 @@ describe('NotePreview', () => {
       const { container } = render(
         <NotePreview source={'```ts\nconst a = 1;\n```\n\n- top\n  - nested\n'} />,
       );
-      expect(container.querySelector('.topaz-md-code-lang')?.textContent).toBe('ts');
+      expect(container.querySelector('.topaz-md-code-header')).toBeNull();
       const button = screen.getByRole('button', { name: 'copy code' });
+      expect(button.querySelector('svg')).toBeTruthy();
       fireEvent.click(button);
       await waitFor(() => expect(writeText).toHaveBeenCalledWith('const a = 1;'));
-      expect(button).toHaveTextContent('copied');
+      expect(button).toHaveAttribute('aria-label', 'code copied');
 
       const items = container.querySelectorAll('li');
       expect(items[0]).not.toHaveAttribute('style', expect.stringContaining('circle'));

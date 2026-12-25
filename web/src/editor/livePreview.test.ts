@@ -246,13 +246,15 @@ describe('live preview decorations', () => {
     });
     try {
       expect(parent.querySelector('.cm-code-block')).toBeTruthy();
-      expect(parent.querySelector('.cm-code-block-lang')?.textContent).toBe('ts');
+      expect(parent.querySelector('.cm-code-block-header')).toBeNull();
       const button = parent.querySelector('.cm-code-block-copy') as HTMLButtonElement;
       expect(button).toBeTruthy();
+      expect(button.querySelector('svg')).toBeTruthy();
       button.click();
       await new Promise((resolve) => setTimeout(resolve, 0));
       expect(writeText).toHaveBeenCalledWith('const a = 1;');
-      expect(button.textContent).toBe('copied');
+      expect(button.getAttribute('aria-label')).toBe('code copied');
+      expect(button.classList.contains('is-copied')).toBe(true);
     } finally {
       view.destroy();
       parent.remove();

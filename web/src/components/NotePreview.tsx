@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { Check, Copy } from 'lucide-react';
 import { resolveAttachmentSrc } from '../editor/livePreview';
 import { isImagePath } from '../lib/attachments';
 import { copyToClipboard } from '../lib/clipboard';
@@ -346,18 +347,19 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
 
   return (
     <div className="topaz-md-code-block">
-      <div className="topaz-md-code-header">
-        <span className="topaz-md-code-lang">{lang || 'code'}</span>
-        <button
-          type="button"
-          className={`topaz-md-code-copy${copied ? ' is-copied' : ''}`}
-          onClick={() => void handleCopy()}
-          aria-label={copied ? 'code copied' : 'copy code'}
-          title={copied ? 'copied' : 'copy code'}
-        >
-          {copied ? 'copied' : 'copy'}
-        </button>
-      </div>
+      <button
+        type="button"
+        className={`topaz-md-code-copy${copied ? ' is-copied' : ''}`}
+        onClick={() => void handleCopy()}
+        aria-label={copied ? 'code copied' : 'copy code'}
+        title={copied ? 'copied' : 'copy code'}
+      >
+        {copied ? (
+          <Check size={15} strokeWidth={1.5} aria-hidden="true" />
+        ) : (
+          <Copy size={15} strokeWidth={1.5} aria-hidden="true" />
+        )}
+      </button>
       <pre className="topaz-md-code" data-lang={lang || undefined}>
         <code>{code}</code>
       </pre>

@@ -460,6 +460,23 @@ class TableWidget extends WidgetType {
   }
 }
 
+function codeCopyIcon(copied: boolean): SVGSVGElement {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('width', '15');
+  svg.setAttribute('height', '15');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '1.5');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.innerHTML = copied
+    ? '<polyline points="20 6 9 17 4 12"></polyline>'
+    : '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"></rect><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"></path>';
+  return svg;
+}
+
 class CodeBlockWidget extends WidgetType {
   constructor(
     readonly source: string,
@@ -483,40 +500,38 @@ class CodeBlockWidget extends WidgetType {
     const wrap = document.createElement('div');
     wrap.className = 'cm-code-block';
 
-    const header = document.createElement('div');
-    header.className = 'cm-code-block-header';
-    const lang = document.createElement('span');
-    lang.className = 'cm-code-block-lang';
-    lang.textContent = this.lang || 'code';
     const copy = document.createElement('button');
     copy.type = 'button';
     copy.className = 'cm-code-block-copy';
-    copy.textContent = 'copy';
     copy.setAttribute('aria-label', 'copy code');
     copy.title = 'copy code';
+    copy.appendChild(codeCopyIcon(false));
     copy.addEventListener('mousedown', (event) => event.preventDefault());
     copy.addEventListener('click', (event) => {
       event.preventDefault();
       event.stopPropagation();
       void copyToClipboard(this.code).then((ok) => {
         if (!ok) return;
-        copy.textContent = 'copied';
+        copy.replaceChildren(codeCopyIcon(true));
         copy.classList.add('is-copied');
+        copy.setAttribute('aria-label', 'code copied');
+        copy.title = 'copied';
         window.setTimeout(() => {
           if (!copy.isConnected) return;
-          copy.textContent = 'copy';
+          copy.replaceChildren(codeCopyIcon(false));
           copy.classList.remove('is-copied');
+          copy.setAttribute('aria-label', 'copy code');
+          copy.title = 'copy code';
         }, 1400);
       });
     });
-    header.append(lang, copy);
 
     const pre = document.createElement('pre');
     pre.className = 'cm-code-block-pre';
     const code = document.createElement('code');
     code.textContent = this.code;
     pre.appendChild(code);
-    wrap.append(header, pre);
+    wrap.append(pre, copy);
     wrap.title = 'click to edit';
     wrap.addEventListener('mousedown', (event) => {
       if ((event.target as HTMLElement).closest('.cm-code-block-copy')) return;
