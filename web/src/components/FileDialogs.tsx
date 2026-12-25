@@ -288,11 +288,13 @@ export function MoveDialog({ vault, path, onMove, onClose }: MoveDialogProps) {
 
 interface DeleteNoteDialogProps {
   path: string;
+  deleteMode?: 'trash' | 'permanent';
   onDelete: (path: string) => Promise<void>;
   onClose: () => void;
 }
 
-export function DeleteNoteDialog({ path, onDelete, onClose }: DeleteNoteDialogProps) {
+export function DeleteNoteDialog({ path, deleteMode, onDelete, onClose }: DeleteNoteDialogProps) {
+  const toTrash = deleteMode === 'trash';
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -322,7 +324,9 @@ export function DeleteNoteDialog({ path, onDelete, onClose }: DeleteNoteDialogPr
           Delete note
         </h2>
         <p className="mt-1 text-[12px] text-secondary">
-          Delete {fileName(path)}? This removes the file from the vault and cannot be undone.
+          {toTrash
+            ? `Delete ${fileName(path)}? It moves to .topaz/trash inside the vault and can be restored from disk.`
+            : `Delete ${fileName(path)}? This permanently removes the file from the vault and cannot be undone.`}
         </p>
         <form className="mt-5" onSubmit={handleSubmit} noValidate>
           {error ? (

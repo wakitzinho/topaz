@@ -1,6 +1,7 @@
 pub mod attachments;
 pub mod graph;
 pub mod notes;
+pub mod settings;
 pub mod vaults;
 
 use axum::extract::{DefaultBodyLimit, Request};
@@ -40,6 +41,18 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/vaults/{vault}/folders",
             post(vaults::create_folder_handler),
+        )
+        .route(
+            "/vaults/{vault}/settings",
+            get(settings::get_settings).put(settings::put_settings),
+        )
+        .route(
+            "/vaults/{vault}/settings/fonts",
+            post(settings::upload_font).layer(DefaultBodyLimit::max(import_limit)),
+        )
+        .route(
+            "/vaults/{vault}/settings/fonts/{*file}",
+            get(settings::get_font).delete(settings::delete_font),
         )
         .route("/vaults/{vault}/graph", get(graph::get_graph))
         .route(

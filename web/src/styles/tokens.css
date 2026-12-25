@@ -37,6 +37,10 @@
   --font-ui: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-content: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  /* Editor body size + readable line length; overridden per-vault from
+     .topaz/settings.json via applySettingsToDocument (lib/settings.ts). */
+  --font-size-content: 16px;
+  --content-max-width: 760px;
 
   /* Elevation */
   --shadow-elevated: 0 12px 32px rgba(0, 0, 0, 0.45);

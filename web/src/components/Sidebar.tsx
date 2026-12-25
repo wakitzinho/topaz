@@ -6,15 +6,14 @@ import {
   ChevronDown,
   ChevronsDownUp,
   FolderPlus,
-  LogOut,
   PanelLeft,
   RefreshCw,
+  Settings,
   SquarePen,
 } from 'lucide-react';
 import { FileTree } from './FileTree';
 import { NewFolderDialog } from './FileDialogs';
 import { GemMark } from './GemMark';
-import { useLogout } from '../lib/hooks';
 import { vaultRoute } from '../lib/routes';
 import type { Vault } from '../lib/types';
 
@@ -31,6 +30,7 @@ interface SidebarProps {
   creating: boolean;
   createError: string | null;
   onToggleSidebar: () => void;
+  onOpenSettings: () => void;
 }
 
 export function Sidebar({
@@ -46,10 +46,10 @@ export function Sidebar({
   creating,
   createError,
   onToggleSidebar,
+  onOpenSettings,
 }: SidebarProps) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const logoutMutation = useLogout();
   const [treeResetKey, setTreeResetKey] = useState(0);
   const [newFolderOpen, setNewFolderOpen] = useState(false);
 
@@ -80,7 +80,7 @@ export function Sidebar({
             className="topaz-topbar-icon text-accent"
             aria-label="all vaults"
             title="all vaults"
-            onClick={() => navigate('/')}
+            onClick={() => navigate('/', { state: { showPicker: true } })}
           >
             <GemMark size={18} />
           </button>
@@ -181,12 +181,11 @@ export function Sidebar({
           <button
             type="button"
             className="topaz-icon-btn h-7 w-7"
-            aria-label="sign out"
-            title="sign out"
-            onClick={() => logoutMutation.mutate()}
-            disabled={logoutMutation.isPending}
+            aria-label="settings"
+            title="settings (ctrl+,)"
+            onClick={onOpenSettings}
           >
-            <LogOut size={15} aria-hidden="true" />
+            <Settings size={15} aria-hidden="true" />
           </button>
         </div>
       </div>

@@ -13,6 +13,7 @@ import {
   PenLine,
   Plus,
   Search,
+  Settings,
   SquarePen,
   X,
 } from 'lucide-react';
@@ -20,7 +21,8 @@ import { ApiError, getNote, listVaults } from '../lib/api';
 import { isImagePath } from '../lib/attachments';
 import { formatWords, saveStatusLabel } from '../lib/format';
 import type { SaveStatus, TextStats } from '../lib/format';
-import { useCreateNote, useLogout } from '../lib/hooks';
+import { useCreateNote, useLogout, useVaultSettings } from '../lib/hooks';
+import { applySettingsToDocument, setLastOpen } from '../lib/settings';
 import {
   GRAPH_TAB,
   fileName,
@@ -42,6 +44,7 @@ import { EmptyState } from './EmptyState';
 import { GraphView } from './GraphView';
 import { NoteEditor } from './NoteEditor';
 import { QuickSwitcher } from './QuickSwitcher';
+import { SettingsDialog } from './SettingsDialog';
 import { Sidebar } from './Sidebar';
 
 function useIsMobile(): boolean {
@@ -142,6 +145,17 @@ function Workspace({ vault, notePath, graph = false }: WorkspaceProps) {
   const sidebarOpen = isMobile ? mobileSidebarOpen : leftOpen;
   const [dragging, setDragging] = useState(false);
   const [switcherOpen, setSwitcherOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const settingsQuery = useVaultSettings(vault);
+  const settings = settingsQuery.data;
+
+  useEffect(() => {
+    if (settings) applySettingsToDocument(settings, vault);
+  }, [settings, vault]);
+
+  useEffect(() => {
+    setLastOpen(vault, notePath);
+  }, [vault, notePath]);
   const [menuPath, setMenuPath] = useState<string | null>(null);
   const menuOpen = menuPath === location.pathname;
   const menuRef = useRef<HTMLDivElement>(null);
@@ -267,24 +281,32 @@ function Workspace({ vault, notePath, graph = false }: WorkspaceProps) {
 
   const openNote = useCallback(
     (path: string, newTab = false) => {
-      if (path !== notePath) {
+      const focusNewTabs = settings?.files.focusNewTabs ?? true;
+      if (path === notePath) return;
+      if (newTab && !focusNewTabs) {
         setTabs((current) => {
           const withActive =
             notePath && !current.includes(notePath) ? [...current, notePath] : current;
-          if (withActive.includes(path)) return withActive;
-          if (newTab) return [...withActive, path];
-          const activeIndex = notePath ? withActive.indexOf(notePath) : -1;
-          if (activeIndex >= 0) {
-            const next = [...withActive];
-            next[activeIndex] = path;
-            return next;
-          }
-          return [...withActive, path];
+          return withActive.includes(path) ? withActive : [...withActive, path];
         });
-        navigate(noteRoute(vault, path));
+        return;
       }
+      setTabs((current) => {
+        const withActive =
+          notePath && !current.includes(notePath) ? [...current, notePath] : current;
+        if (withActive.includes(path)) return withActive;
+        if (newTab) return [...withActive, path];
+        const activeIndex = notePath ? withActive.indexOf(notePath) : -1;
+        if (activeIndex >= 0) {
+          const next = [...withActive];
+          next[activeIndex] = path;
+          return next;
+        }
+        return [...withActive, path];
+      });
+      navigate(noteRoute(vault, path));
     },
-    [navigate, notePath, vault],
+    [navigate, notePath, settings?.files.focusNewTabs, vault],
   );
 
   const notePathRef = useRef(notePath);
@@ -400,7 +422,10 @@ function Workspace({ vault, notePath, graph = false }: WorkspaceProps) {
       }
       if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
       const key = event.key.toLowerCase();
-      if (key === 'n') {
+      if (key === ',') {
+        event.preventDefault();
+        setSettingsOpen(true);
+      } else if (key === 'n') {
         event.preventDefault();
         createNote();
       } else if (key === 'b') {
@@ -542,6 +567,7 @@ function Workspace({ vault, notePath, graph = false }: WorkspaceProps) {
         creating={creatingNote}
         createError={createError}
         onToggleSidebar={toggleSidebar}
+        onOpenSettings={() => setSettingsOpen(true)}
       />
 
       {isMobile && mobileSidebarOpen ? (
@@ -773,11 +799,23 @@ function Workspace({ vault, notePath, graph = false }: WorkspaceProps) {
                   className="topaz-menu-item"
                   onClick={() => {
                     setMenuPath(null);
-                    navigate('/');
+                    navigate('/', { state: { showPicker: true } });
                   }}
                 >
                   <Home size={15} aria-hidden="true" />
                   all vaults
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="topaz-menu-item"
+                  onClick={() => {
+                    setMenuPath(null);
+                    setSettingsOpen(true);
+                  }}
+                >
+                  <Settings size={15} aria-hidden="true" />
+                  settings
                 </button>
                 <button
                   type="button"
@@ -844,7 +882,7 @@ function Workspace({ vault, notePath, graph = false }: WorkspaceProps) {
                 <button
                   type="button"
                   className="topaz-quick-action"
-                  onClick={() => navigate('/')}
+                  onClick={() => navigate('/', { state: { showPicker: true } })}
                 >
                   <Home size={15} aria-hidden="true" className="flex-none text-secondary" />
                   <span className="min-w-0 flex-1 truncate">all vaults</span>
@@ -892,13 +930,15 @@ function Workspace({ vault, notePath, graph = false }: WorkspaceProps) {
             )
           ) : noteQuery.data && notePath ? (
             <NoteEditor
-              key={`${vault}\u0000${notePath}`}
+              key={`${vault}\u0000${notePath}\u0000${settings?.editor.inlineTitle === false ? 'plain' : 'inline'}\u0000${settings?.editor.spellcheck === false ? 'nospell' : 'spell'}`}
               vault={vault}
               path={notePath}
               initialNote={noteQuery.data}
               onStatusChange={setStatus}
               onStatsChange={setStats}
               onPathMoved={handlePathMoved}
+              inlineTitle={settings?.editor.inlineTitle ?? true}
+              spellcheck={settings?.editor.spellcheck ?? true}
             />
           ) : (
             <div className="flex h-full items-center justify-center text-[12px] text-muted">
@@ -907,6 +947,10 @@ function Workspace({ vault, notePath, graph = false }: WorkspaceProps) {
           )}
         </main>
       </div>
+
+      {settingsOpen ? (
+        <SettingsDialog key={vault} vault={vault} onClose={() => setSettingsOpen(false)} />
+      ) : null}
 
       {switcherOpen ? (
         <QuickSwitcher

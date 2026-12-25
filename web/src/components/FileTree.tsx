@@ -20,7 +20,7 @@ import {
 import { fileOperationErrorMessage, listFiles } from '../lib/api';
 import { isImagePath } from '../lib/attachments';
 import { useBookmarkStore } from '../lib/bookmarks';
-import { useCopyNote, useDeleteNote, useMoveNote } from '../lib/hooks';
+import { useCopyNote, useDeleteNote, useMoveNote, useVaultSettings } from '../lib/hooks';
 import {
   displayEntryName,
   fileName,
@@ -113,6 +113,9 @@ export function FileTree({
   const moveMutation = useMoveNote(vault, onPathMoved, activePath);
   const copyMutation = useCopyNote(vault);
   const deleteMutation = useDeleteNote(vault, onPathDeleted);
+  const settingsQuery = useVaultSettings(vault);
+  const confirmBeforeDelete = settingsQuery.data?.files.confirmBeforeDelete ?? true;
+  const deleteMode = settingsQuery.data?.files.deleteMode ?? 'trash';
 
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
   const [dialog, setDialog] = useState<FileDialogState | null>(null);
@@ -170,7 +173,7 @@ export function FileTree({
   const deleteFile = useCallback(
     async (path: string) => {
       setOperationError(null);
-      await deleteMutation.mutateAsync(path);
+      await deleteMutation.mutateAsync({ path });
     },
     [deleteMutation],
   );
@@ -347,7 +350,13 @@ export function FileTree({
           onDelete={() => {
             const path = menu.path;
             closeMenu();
-            setDialog({ type: 'delete', path });
+            if (confirmBeforeDelete) {
+              setDialog({ type: 'delete', path });
+            } else {
+              void deleteFile(path).catch((error) =>
+                setOperationError(fileOperationErrorMessage(error, 'could not delete note')),
+              );
+            }
           }}
           onToggleBookmark={() => {
             toggleBookmark(vault, menu.path);
@@ -376,6 +385,7 @@ export function FileTree({
       {dialog?.type === 'delete' ? (
         <DeleteNoteDialog
           path={dialog.path}
+          deleteMode={deleteMode}
           onDelete={deleteFile}
           onClose={() => setDialog(null)}
         />

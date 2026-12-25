@@ -21,6 +21,21 @@ vi.mock('../lib/api', () => ({
   createNote: vi.fn(),
   moveNote: vi.fn(),
   logout: vi.fn(),
+  getSettings: vi.fn(async () => ({
+    appearance: { accent: '#e8a33d', fontFamily: 'Inter', fontSize: 16 },
+    editor: { inlineTitle: true, spellcheck: true, readableLineLength: true },
+    files: {
+      startup: 'vault-picker',
+      focusNewTabs: true,
+      updateLinks: true,
+      confirmBeforeDelete: true,
+      deleteMode: 'trash',
+    },
+    customFonts: [],
+  })),
+  putSettings: vi.fn(),
+  uploadFont: vi.fn(),
+  deleteFont: vi.fn(),
   fileOperationErrorMessage: vi.fn((_error: unknown, fallback: string) => fallback),
 }));
 
@@ -34,7 +49,7 @@ beforeEach(() => {
   mockedCreateFolder.mockResolvedValue({ path: 'projects/2026' });
 });
 
-function renderSidebar() {
+function renderSidebar(onOpenSettings: () => void = () => undefined) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -53,6 +68,7 @@ function renderSidebar() {
           creating={false}
           createError={null}
           onToggleSidebar={() => undefined}
+          onOpenSettings={onOpenSettings}
         />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -76,6 +92,15 @@ describe('Sidebar', () => {
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
+  });
+
+  it('shows a settings button instead of sign out in the footer', async () => {
+    const user = userEvent.setup();
+    const onOpenSettings = vi.fn();
+    renderSidebar(onOpenSettings);
+    expect(screen.queryByRole('button', { name: 'sign out' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'settings' }));
+    expect(onOpenSettings).toHaveBeenCalledTimes(1);
   });
 
   it('rejects invalid folder names before calling the server', async () => {

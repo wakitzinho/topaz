@@ -1669,3 +1669,290 @@ async fn graph_endpoint_builds_nodes_and_links_from_the_vault() {
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn vault_settings_default_round_trip_and_validate() {
+    let app = fixture();
+    let cookie = login(&app.router).await;
+
+    let (status, _, body) = send(
+        &app.router,
+        with_cookie(
+            json_request(Method::GET, "/api/vaults/main/settings", None),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["appearance"]["accent"], "#e8a33d");
+    assert_eq!(body["appearance"]["fontFamily"], "Inter");
+    assert_eq!(body["appearance"]["fontSize"], 16);
+    assert_eq!(body["files"]["startup"], "vault-picker");
+    assert_eq!(body["files"]["deleteMode"], "trash");
+    assert!(app.vault_root().join(".topaz/settings.json").is_file());
+
+    let updated = json!({
+        "appearance": { "accent": "#57ab6d", "fontFamily": "Roboto", "fontSize": 20 },
+        "editor": { "inlineTitle": false, "spellcheck": false, "readableLineLength": false },
+        "files": {
+            "startup": "last-opened",
+            "focusNewTabs": false,
+            "updateLinks": false,
+            "confirmBeforeDelete": false,
+            "deleteMode": "permanent"
+        },
+        "customFonts": []
+    });
+    let (status, _, body) = send(
+        &app.router,
+        with_cookie(
+            json_request(
+                Method::PUT,
+                "/api/vaults/main/settings",
+                Some(updated.clone()),
+            ),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["appearance"]["fontSize"], 20);
+    assert_eq!(body["editor"]["inlineTitle"], false);
+
+    let mut invalid = updated.clone();
+    invalid["appearance"]["accent"] = json!("gold");
+    let (status, _, _) = send(
+        &app.router,
+        with_cookie(
+            json_request(Method::PUT, "/api/vaults/main/settings", Some(invalid)),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn custom_font_upload_serve_and_delete() {
+    let app = fixture();
+    let cookie = login(&app.router).await;
+
+    let boundary = "topaz-font-boundary";
+    let parts = [(
+        "file",
+        Some("Fancy Font.woff2"),
+        b"fake-woff2-bytes".as_slice(),
+    )];
+    let (status, _, body) = send(
+        &app.router,
+        multipart_request("/api/vaults/main/settings/fonts", boundary, &parts, &cookie),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "body: {body}");
+    assert_eq!(body["file"], "fancy-font.woff2");
+    assert_eq!(body["family"], "fancy font");
+    assert!(app
+        .vault_root()
+        .join(".topaz/fonts/fancy-font.woff2")
+        .is_file());
+
+    let (status, headers, bytes) = send_raw(
+        &app.router,
+        with_cookie(
+            Request::builder()
+                .uri("/api/vaults/main/settings/fonts/fancy-font.woff2")
+                .body(Body::empty())
+                .unwrap(),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(bytes, b"fake-woff2-bytes");
+    assert_eq!(
+        headers.get(header::CONTENT_TYPE).unwrap().to_str().unwrap(),
+        "font/woff2"
+    );
+
+    let parts = [("file", Some("evil.svg"), b"<svg/>".as_slice())];
+    let (status, _, _) = send(
+        &app.router,
+        multipart_request("/api/vaults/main/settings/fonts", boundary, &parts, &cookie),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    let (status, _, body) = send(
+        &app.router,
+        with_cookie(
+            json_request(
+                Method::DELETE,
+                "/api/vaults/main/settings/fonts/fancy-font.woff2",
+                None,
+            ),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["customFonts"], json!([]));
+    assert!(!app
+        .vault_root()
+        .join(".topaz/fonts/fancy-font.woff2")
+        .exists());
+}
+
+#[tokio::test]
+async fn delete_note_moves_to_topaz_trash() {
+    let app = fixture();
+    app.write_note("sub/note.md", "# note\n");
+    let cookie = login(&app.router).await;
+
+    let (status, _, _) = send(
+        &app.router,
+        with_cookie(
+            json_request(
+                Method::DELETE,
+                "/api/vaults/main/notes?path=sub%2Fnote.md&mode=trash",
+                None,
+            ),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert!(!app.vault_root().join("sub/note.md").exists());
+    assert!(app.vault_root().join(".topaz/trash/sub/note.md").is_file());
+
+    app.write_note("sub/note.md", "# note again\n");
+    let (status, _, _) = send(
+        &app.router,
+        with_cookie(
+            json_request(
+                Method::DELETE,
+                "/api/vaults/main/notes?path=sub%2Fnote.md&mode=trash",
+                None,
+            ),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert!(app.vault_root().join(".topaz/trash/sub/note.md").is_file());
+    assert!(app
+        .vault_root()
+        .join(".topaz/trash/sub/note (2).md")
+        .is_file());
+
+    app.write_note("gone.md", "# gone\n");
+    let (status, _, _) = send(
+        &app.router,
+        with_cookie(
+            json_request(Method::DELETE, "/api/vaults/main/notes?path=gone.md", None),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert!(!app.vault_root().join("gone.md").exists());
+    assert!(!app.vault_root().join(".topaz/trash/gone.md").exists());
+}
+
+#[tokio::test]
+async fn move_with_update_links_rewrites_wikilinks_vault_wide() {
+    let app = fixture();
+    app.write_note("Alpha.md", "# Alpha\n");
+    app.write_note(
+        "Beta.md",
+        "# Beta\n\nLinks [[Alpha]], [[Alpha#Head|me]], [[sub/Alpha]] and `[[Alpha]]`.\n\n```\n[[Alpha]]\n```\n",
+    );
+    app.write_note("sub/Alpha.md", "# sub Alpha\n");
+    let cookie = login(&app.router).await;
+
+    let (status, _, body) = send(
+        &app.router,
+        with_cookie(
+            json_request(
+                Method::POST,
+                "/api/vaults/main/notes/move",
+                Some(json!({
+                    "path": "sub/Alpha.md",
+                    "targetPath": "sub/file_name.md",
+                    "updateLinks": true
+                })),
+            ),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "body: {body}");
+    assert_eq!(body["path"], "sub/file_name.md");
+
+    let beta = fs::read_to_string(app.vault_root().join("Beta.md")).unwrap();
+    assert!(beta.contains("[[Alpha]]"), "{beta}");
+    assert!(beta.contains("[[Alpha#Head|me]]"), "{beta}");
+    assert!(beta.contains("[[sub/file_name]]"), "{beta}");
+    assert!(beta.contains("`[[Alpha]]`"), "{beta}");
+    assert!(beta.contains("```\n[[Alpha]]\n```"), "{beta}");
+}
+
+#[tokio::test]
+async fn inline_title_off_skips_forced_heading() {
+    let app = fixture();
+    let cookie = login(&app.router).await;
+
+    let (status, _, _) = send(
+        &app.router,
+        with_cookie(
+            json_request(
+                Method::PUT,
+                "/api/vaults/main/settings",
+                Some(json!({
+                    "appearance": { "accent": "#e8a33d", "fontFamily": "Inter", "fontSize": 16 },
+                    "editor": { "inlineTitle": false, "spellcheck": true, "readableLineLength": true },
+                    "files": {
+                        "startup": "vault-picker",
+                        "focusNewTabs": true,
+                        "updateLinks": true,
+                        "confirmBeforeDelete": true,
+                        "deleteMode": "trash"
+                    },
+                    "customFonts": []
+                })),
+            ),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let (status, _, body) = send(
+        &app.router,
+        with_cookie(
+            json_request(
+                Method::POST,
+                "/api/vaults/main/notes",
+                Some(json!({ "path": "plain.md", "content": "" })),
+            ),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "body: {body}");
+    assert_eq!(body["content"], "");
+
+    let (status, _, body) = send(
+        &app.router,
+        with_cookie(
+            json_request(
+                Method::POST,
+                "/api/vaults/main/notes/move",
+                Some(json!({ "path": "plain.md", "targetPath": "renamed.md" })),
+            ),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "body: {body}");
+    assert_eq!(body["content"], "");
+}
