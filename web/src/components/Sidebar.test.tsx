@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { Sidebar } from './Sidebar';
 import { createFolder, listFiles } from '../lib/api';
 import { useBookmarkStore } from '../lib/bookmarks';
@@ -114,6 +114,88 @@ describe('Sidebar', () => {
     expect(screen.queryByRole('button', { name: 'sign out' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'settings' }));
     expect(onOpenSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens the vault selection screen from the manage vaults button', async () => {
+    const user = userEvent.setup();
+    function LocationProbe() {
+      const location = useLocation();
+      return (
+        <output data-testid="location">
+          {location.pathname}:{JSON.stringify(location.state)}
+        </output>
+      );
+    }
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/v/main']}>
+          <Sidebar
+            vault="main"
+            vaults={[{ name: 'main' }]}
+            open
+            width={260}
+            activePath={null}
+            onOpenNote={() => undefined}
+            onPathMoved={() => undefined}
+            onCreateNote={() => undefined}
+            creating={false}
+            createError={null}
+            onToggleSidebar={() => undefined}
+            onOpenSettings={() => undefined}
+            onOpenSearch={() => undefined}
+          />
+          <LocationProbe />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'switch vault' }));
+    await user.click(screen.getByRole('menuitem', { name: 'manage vaults' }));
+    expect(screen.getByTestId('location')).toHaveTextContent('/:{"showPicker":true}');
+  });
+
+  it('switches vault from the vault switcher menu', async () => {
+    const user = userEvent.setup();
+    function LocationProbe() {
+      const location = useLocation();
+      return <output data-testid="location">{location.pathname}</output>;
+    }
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/v/main']}>
+          <Sidebar
+            vault="main"
+            vaults={[{ name: 'main' }, { name: 'second' }]}
+            open
+            width={260}
+            activePath={null}
+            onOpenNote={() => undefined}
+            onPathMoved={() => undefined}
+            onCreateNote={() => undefined}
+            creating={false}
+            createError={null}
+            onToggleSidebar={() => undefined}
+            onOpenSettings={() => undefined}
+            onOpenSearch={() => undefined}
+          />
+          <LocationProbe />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'switch vault' }));
+    expect(screen.getByRole('menuitem', { name: 'main' })).toHaveAttribute(
+      'aria-current',
+      'true',
+    );
+    await user.click(screen.getByRole('menuitem', { name: 'second' }));
+    expect(screen.getByTestId('location')).toHaveTextContent('/v/second');
   });
 
   it('rejects invalid folder names before calling the server', async () => {

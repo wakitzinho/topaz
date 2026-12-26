@@ -1,12 +1,14 @@
-import { useState } from 'react';
-import type { CSSProperties, DragEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { CSSProperties, DragEvent, KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import {
   Bookmark,
-  ChevronDown,
+  Check,
   ChevronsDownUp,
+  ChevronsUpDown,
   FolderPlus,
+  LayoutGrid,
   PanelLeft,
   RefreshCw,
   Search,
@@ -59,10 +61,58 @@ export function Sidebar({
   const [treeResetKey, setTreeResetKey] = useState(0);
   const [newFolderOpen, setNewFolderOpen] = useState(false);
   const [bookmarkedOnly, setBookmarkedOnly] = useState(false);
+  const [vaultMenuOpen, setVaultMenuOpen] = useState(false);
+  const vaultSwitcherRef = useRef<HTMLDivElement>(null);
+  const vaultTriggerRef = useRef<HTMLButtonElement>(null);
 
   const options = vaults.some((item) => item.name === vault)
     ? vaults
     : [{ name: vault }, ...vaults];
+
+  useEffect(() => {
+    if (!vaultMenuOpen) return;
+    const menu = vaultSwitcherRef.current;
+    menu?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus({ preventScroll: true });
+
+    const closeMenu = () => setVaultMenuOpen(false);
+    const handlePointerDown = (event: MouseEvent) => {
+      if (!vaultSwitcherRef.current?.contains(event.target as Node)) closeMenu();
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closeMenu();
+        vaultTriggerRef.current?.focus();
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('resize', closeMenu);
+    window.addEventListener('blur', closeMenu);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('resize', closeMenu);
+      window.removeEventListener('blur', closeMenu);
+    };
+  }, [vaultMenuOpen]);
+
+  function handleVaultMenuKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    event.preventDefault();
+    const items = Array.from(
+      vaultSwitcherRef.current?.querySelectorAll<HTMLButtonElement>(
+        '[role="menuitem"]:not(:disabled)',
+      ) ?? [],
+    );
+    if (items.length === 0) return;
+    const activeIndex = items.indexOf(document.activeElement as HTMLButtonElement);
+    const nextIndex =
+      event.key === 'ArrowDown'
+        ? (activeIndex + 1) % items.length
+        : (activeIndex - 1 + items.length) % items.length;
+    items[nextIndex]?.focus();
+  }
 
   // Drops land in the file tree below. Keep stray OS file drags over the
   // rest of the sidebar from making the browser navigate to the file.
@@ -198,26 +248,59 @@ export function Sidebar({
         </div>
 
         <div className="topaz-sidebar-footer">
-          <label className="topaz-vault-switcher">
-            <span className="sr-only">switch vault</span>
-            <select
-              value={vault}
-              onChange={(event) => navigate(vaultRoute(event.target.value))}
-              className="topaz-vault-select"
+          <div className="topaz-vault-switcher" ref={vaultSwitcherRef}>
+            <button
+              ref={vaultTriggerRef}
+              type="button"
+              className="topaz-vault-trigger"
               aria-label="switch vault"
+              aria-haspopup="menu"
+              aria-expanded={vaultMenuOpen}
+              title="switch vault"
+              onClick={() => setVaultMenuOpen((current) => !current)}
             >
-              {options.map((item) => (
-                <option key={item.name} value={item.name}>
-                  {item.name}
-                </option>
-              ))}
-            </select>
-            <ChevronDown
-              size={14}
-              aria-hidden="true"
-              className="pointer-events-none absolute right-1 top-1/2 -translate-y-1/2 text-muted"
-            />
-          </label>
+              <ChevronsUpDown size={14} aria-hidden="true" className="topaz-vault-chevrons" />
+              <span className="truncate">{vault}</span>
+            </button>
+            {vaultMenuOpen ? (
+              <div
+                className="topaz-vault-menu"
+                role="menu"
+                aria-label="switch vault"
+                onKeyDown={handleVaultMenuKeyDown}
+              >
+                {options.map((item) => (
+                  <button
+                    key={item.name}
+                    type="button"
+                    role="menuitem"
+                    className="topaz-menu-item topaz-vault-option"
+                    aria-current={item.name === vault ? 'true' : undefined}
+                    onClick={() => {
+                      setVaultMenuOpen(false);
+                      if (item.name !== vault) navigate(vaultRoute(item.name));
+                    }}
+                  >
+                    <span className="min-w-0 flex-1 truncate">{item.name}</span>
+                    {item.name === vault ? <Check size={14} aria-hidden="true" /> : null}
+                  </button>
+                ))}
+                <div className="topaz-menu-separator" role="separator" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="topaz-menu-item"
+                  onClick={() => {
+                    setVaultMenuOpen(false);
+                    navigate('/', { state: { showPicker: true } });
+                  }}
+                >
+                  <LayoutGrid size={15} aria-hidden="true" />
+                  manage vaults
+                </button>
+              </div>
+            ) : null}
+          </div>
           <button
             type="button"
             className="topaz-icon-btn h-7 w-7"

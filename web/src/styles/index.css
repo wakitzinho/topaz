@@ -396,25 +396,78 @@
   align-items: center;
 }
 
-.topaz-vault-select {
+.topaz-vault-trigger {
+  display: flex;
   width: 100%;
+  min-width: 0;
   height: 28px;
-  padding: 0 22px 0 0;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
   overflow: hidden;
   border: 0;
   border-radius: 4px;
   background: transparent;
   color: var(--text-secondary);
   font-size: 13px;
-  text-overflow: ellipsis;
+  text-align: left;
   white-space: nowrap;
   cursor: pointer;
-  appearance: none;
   transition: color var(--motion-fast) var(--ease-topaz);
 }
 
-.topaz-vault-select:hover {
+.topaz-vault-trigger:hover,
+.topaz-vault-trigger[aria-expanded="true"] {
   color: var(--text-primary);
+}
+
+.topaz-vault-trigger:focus-visible {
+  outline: 2px solid var(--accent-ring);
+  outline-offset: 1px;
+}
+
+.topaz-vault-chevrons {
+  flex: none;
+  color: var(--text-muted);
+  transition: color var(--motion-fast) var(--ease-topaz);
+}
+
+.topaz-vault-trigger:hover .topaz-vault-chevrons,
+.topaz-vault-trigger[aria-expanded="true"] .topaz-vault-chevrons {
+  color: var(--text-primary);
+}
+
+.topaz-vault-menu {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 8px);
+  z-index: 40;
+  display: flex;
+  width: 100%;
+  max-height: min(280px, 50vh);
+  flex-direction: column;
+  gap: 1px;
+  padding: 6px;
+  overflow-y: auto;
+  border: 1px solid var(--border-default);
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-elevated);
+  animation: topaz-pop var(--motion-fast) var(--ease-topaz);
+}
+
+.topaz-vault-option {
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.topaz-vault-option[aria-current="true"] {
+  color: var(--text-primary);
+}
+
+.topaz-vault-option[aria-current="true"] svg {
+  flex: none;
+  color: var(--accent);
 }
 
 .topaz-main-topbar {
