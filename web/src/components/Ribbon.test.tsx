@@ -36,7 +36,7 @@ function renderRibbon(
 describe('Ribbon', () => {
   it('has the app logo and sidebar toggle', () => {
     renderRibbon({ sidebarOpen: true });
-    expect(screen.getByRole('button', { name: 'all vaults' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'all vaults' })).toHaveClass('topaz-logo-btn');
     expect(screen.getByRole('button', { name: 'toggle file sidebar' })).toHaveAttribute(
       'aria-pressed',
       'true',

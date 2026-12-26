@@ -229,6 +229,24 @@
   .topaz-topbar-icon:disabled {
     opacity: 0.4;
   }
+
+  /* Logo button: glow the gem instead of showing a square hover surface. */
+  .topaz-logo-btn:hover:not(:disabled),
+  .topaz-logo-btn:focus-visible {
+    background: transparent;
+  }
+
+  .topaz-logo-btn img {
+    transition: filter var(--motion-fast) var(--ease-topaz);
+  }
+
+  .topaz-logo-btn:hover:not(:disabled) img,
+  .topaz-logo-btn:focus-visible img {
+    filter:
+      brightness(1.1)
+      drop-shadow(0 0 4px var(--accent-ring))
+      drop-shadow(0 0 10px var(--accent-soft));
+  }
 }
 
 /* Vault manager dialogs */
@@ -499,7 +517,8 @@
   flex: 0 1 230px;
   padding: 0 8px 0 14px;
   border: 0;
-  border-radius: 10px 10px 0 0;
+  /* Bottom radius keeps the hover fill clear of the active tab's curved joins. */
+  border-radius: 10px 10px 12px 12px;
   background: transparent;
   color: var(--text-muted);
   font-size: 13px;

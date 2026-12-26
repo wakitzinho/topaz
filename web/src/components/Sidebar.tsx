@@ -96,7 +96,7 @@ export function Sidebar({
           <div className="topaz-sidebar-topbar">
             <button
               type="button"
-              className="topaz-topbar-icon text-accent"
+              className="topaz-topbar-icon topaz-logo-btn text-accent"
               aria-label="all vaults"
               title="all vaults"
               onClick={() => navigate('/', { state: { showPicker: true } })}

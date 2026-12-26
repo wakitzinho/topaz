@@ -84,6 +84,11 @@ function renderSidebar(
 }
 
 describe('Sidebar', () => {
+  it('uses the glowing logo button when the mini sidebar is off', () => {
+    renderSidebar();
+    expect(screen.getByRole('button', { name: 'all vaults' })).toHaveClass('topaz-logo-btn');
+  });
+
   it('creates a folder from the toolbar dialog', async () => {
     const user = userEvent.setup();
     renderSidebar();

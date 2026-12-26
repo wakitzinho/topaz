@@ -32,7 +32,7 @@ export function Ribbon({
     >
       <button
         type="button"
-        className="topaz-icon-btn max-md:h-11 max-md:w-11"
+        className="topaz-icon-btn topaz-logo-btn max-md:h-11 max-md:w-11"
         aria-label="all vaults"
         title="vaults"
         onClick={() => navigate('/', { state: { showPicker: true } })}
