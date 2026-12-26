@@ -132,6 +132,10 @@ export function untitledPath(index: number): string {
   return index <= 1 ? 'untitled.md' : `untitled-${index}.md`;
 }
 
+export function untitledFolderName(index: number): string {
+  return index <= 1 ? 'untitled' : `untitled-${index}`;
+}
+
 export function parentDir(path: string): string {
   const slash = path.lastIndexOf('/');
   return slash >= 0 ? path.slice(0, slash) : '';

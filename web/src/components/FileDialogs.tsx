@@ -1,10 +1,9 @@
 import { useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { Folder, FolderOpen, X } from 'lucide-react';
-import { createFolder, fileOperationErrorMessage } from '../lib/api';
-import { invalidateVaultFiles } from '../lib/hooks';
-import { fileName, joinVaultPath, parentDir, validateFolderPathInput } from '../lib/routes';
+import { fileOperationErrorMessage } from '../lib/api';
+import { fileName, joinVaultPath, parentDir } from '../lib/routes';
 import { collectFolders } from '../lib/vaultTree';
 import { Modal } from './Modal';
 
@@ -253,106 +252,4 @@ export function DeleteNoteDialog({
   );
 }
 
-interface NewFolderDialogProps {
-  vault: string;
-  /** Optional parent folder the new folder is created inside ('' = vault root). */
-  parent?: string;
-  onClose: () => void;
-}
 
-export function NewFolderDialog({ vault, parent = '', onClose }: NewFolderDialogProps) {
-  const queryClient = useQueryClient();
-  const [value, setValue] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const validation = validateFolderPathInput(value);
-    if (validation) {
-      setError(validation);
-      return;
-    }
-    const targetPath = joinVaultPath(parent, value.trim());
-    setSubmitting(true);
-    setError(null);
-    try {
-      await createFolder(vault, targetPath);
-      invalidateVaultFiles(queryClient, vault);
-      void queryClient.invalidateQueries({ queryKey: ['folders', vault] });
-      onClose();
-    } catch (err) {
-      setError(fileOperationErrorMessage(err, 'could not create folder'));
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
-  return (
-    <Modal onClose={submitting ? undefined : onClose} labelledBy="new-folder-title">
-      <div className="topaz-dialog-panel">
-        <DialogCloseButton
-          label="close new folder dialog"
-          onClose={onClose}
-          disabled={submitting}
-        />
-        <h2 id="new-folder-title" className="pr-8 text-[15px] font-semibold text-primary">
-          New folder
-        </h2>
-        <p className="mt-1 text-[12px] text-secondary">
-          {parent ? `Create a folder inside ${parent}.` : 'Create a folder inside this vault.'}
-        </p>
-        <form className="mt-5" onSubmit={handleSubmit} noValidate>
-          <label
-            htmlFor="new-folder-input"
-            className="mb-1.5 block text-[11px] font-medium uppercase tracking-[0.08em] text-muted"
-          >
-            folder name
-          </label>
-          <input
-            id="new-folder-input"
-            className="topaz-input"
-            placeholder={parent ? 'folder name' : 'projects'}
-            value={value}
-            onChange={(event) => {
-              setValue(event.target.value);
-              setError(null);
-            }}
-            disabled={submitting}
-            data-autofocus
-            aria-invalid={Boolean(error)}
-            aria-describedby={error ? 'new-folder-error' : 'new-folder-hint'}
-          />
-          {error ? (
-            <p id="new-folder-error" role="alert" className="mt-2 text-[12px] text-danger">
-              {error}
-            </p>
-          ) : (
-            <p id="new-folder-hint" className="mt-2 text-[12px] text-muted">
-              {parent
-                ? `This folder is created inside ${parent}.`
-                : 'Use / to nest folders, for example projects/2026.'}
-            </p>
-          )}
-          <div className="mt-5 flex justify-end gap-2">
-            <button
-              type="button"
-              className="topaz-btn topaz-btn-ghost h-8"
-              onClick={onClose}
-              disabled={submitting}
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="topaz-btn topaz-btn-primary h-8 min-w-[92px]"
-              disabled={submitting}
-            >
-              {submitting ? 'Creating…' : 'Create folder'}
-            </button>
-          </div>
-        </form>
-      </div>
-    </Modal>
-  );
-}

@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { Sidebar } from './Sidebar';
-import { createFolder, listFiles } from '../lib/api';
+import { createFolder, listFiles, renameFolder } from '../lib/api';
 import { useBookmarkStore } from '../lib/bookmarks';
 
 vi.mock('../lib/api', () => ({
@@ -17,6 +17,8 @@ vi.mock('../lib/api', () => ({
   },
   listFiles: vi.fn(),
   createFolder: vi.fn(),
+  createCanvas: vi.fn(),
+  renameFolder: vi.fn(),
   copyNote: vi.fn(),
   deleteNote: vi.fn(),
   deleteAttachment: vi.fn(),
@@ -44,12 +46,14 @@ vi.mock('../lib/api', () => ({
 
 const mockedListFiles = vi.mocked(listFiles);
 const mockedCreateFolder = vi.mocked(createFolder);
+const mockedRenameFolder = vi.mocked(renameFolder);
 
 beforeEach(() => {
   mockedListFiles.mockReset();
   mockedListFiles.mockResolvedValue({ path: '', entries: [] });
   mockedCreateFolder.mockReset();
   mockedCreateFolder.mockResolvedValue({ path: 'projects/2026' });
+  mockedRenameFolder.mockReset();
   useBookmarkStore.setState({ byVault: {} });
 });
 
@@ -89,22 +93,27 @@ describe('Sidebar', () => {
     expect(screen.getByRole('button', { name: 'all vaults' })).toHaveClass('topaz-logo-btn');
   });
 
-  it('creates a folder from the toolbar dialog', async () => {
+  it('creates a folder from the toolbar and starts inline rename in the tree', async () => {
     const user = userEvent.setup();
+    let created = false;
+    mockedListFiles.mockImplementation(async () => ({
+      path: '',
+      entries: created ? [{ name: 'untitled', path: 'untitled', kind: 'folder' }] : [],
+    }));
+    mockedCreateFolder.mockImplementation(async (_vault, path) => {
+      created = true;
+      return { path };
+    });
+
     renderSidebar();
     await user.click(screen.getByRole('button', { name: 'new folder' }));
 
-    const dialog = await screen.findByRole('dialog');
-    const input = within(dialog).getByLabelText('folder name');
-    await user.type(input, 'projects/2026');
-    await user.click(within(dialog).getByRole('button', { name: 'Create folder' }));
-
     await waitFor(() => {
-      expect(mockedCreateFolder).toHaveBeenCalledWith('main', 'projects/2026');
+      expect(mockedCreateFolder).toHaveBeenCalledWith('main', 'untitled');
     });
-    await waitFor(() => {
-      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    });
+    const input = await screen.findByLabelText('rename untitled');
+    expect(input).toHaveValue('untitled');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it('shows a settings button instead of sign out in the footer', async () => {
@@ -198,18 +207,25 @@ describe('Sidebar', () => {
     expect(screen.getByTestId('location')).toHaveTextContent('/v/second');
   });
 
-  it('rejects invalid folder names before calling the server', async () => {
+  it('validates an inline folder rename without calling the server', async () => {
     const user = userEvent.setup();
+    mockedListFiles.mockResolvedValue({
+      path: '',
+      entries: [{ name: 'untitled', path: 'untitled', kind: 'folder' }],
+    });
+    mockedCreateFolder.mockImplementation(async (_vault, path) => ({ path }));
+
     renderSidebar();
     await user.click(screen.getByRole('button', { name: 'new folder' }));
-    const dialog = await screen.findByRole('dialog');
-    await user.type(within(dialog).getByLabelText('folder name'), '../escape');
-    await user.click(within(dialog).getByRole('button', { name: 'Create folder' }));
+    const input = await screen.findByLabelText('rename untitled');
+    await user.clear(input);
+    await user.type(input, '.hidden');
+    await user.keyboard('{Enter}');
 
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
-      'that name is not allowed',
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'names cannot start with a dot',
     );
-    expect(mockedCreateFolder).not.toHaveBeenCalled();
+    expect(mockedRenameFolder).not.toHaveBeenCalled();
   });
 
   it('swallows OS file drops outside the tree instead of navigating', async () => {

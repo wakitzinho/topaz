@@ -202,6 +202,8 @@ function Workspace({ vault, notePath, graph = false, canvasPath = null }: Worksp
     if (canvasPath) return [canvasPath];
     return notePath ? [notePath] : [];
   });
+  const [treeRenamePath, setTreeRenamePath] = useState<string | null>(null);
+  const clearTreeRenamePath = useCallback(() => setTreeRenamePath(null), []);
 
   const visibleTabs = useMemo(() => {
     if (!activeTabKey || tabs.includes(activeTabKey)) return tabs;
@@ -306,6 +308,7 @@ function Workspace({ vault, notePath, graph = false, canvasPath = null }: Worksp
           notePath && !current.includes(notePath) ? [...current, notePath] : current;
         return withActive.includes(note.path) ? withActive : [...withActive, note.path];
       });
+      setTreeRenamePath(note.path);
       navigate(noteRoute(vault, note.path));
     },
     [navigate, notePath, vault],
@@ -353,6 +356,7 @@ function Workspace({ vault, notePath, graph = false, canvasPath = null }: Worksp
     mutationFn: () => createCanvas(vault, ''),
     onSuccess: (created) => {
       invalidateVaultFiles(queryClient, vault);
+      setTreeRenamePath(created.path);
       openNote(created.path);
     },
   });
@@ -645,6 +649,8 @@ function Workspace({ vault, notePath, graph = false, canvasPath = null }: Worksp
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenSearch={() => setSearchOpen(true)}
         showMiniSidebar={showMiniSidebar}
+        renamePath={treeRenamePath}
+        onRenamePathHandled={clearTreeRenamePath}
       />
 
       {isMobile && mobileSidebarOpen ? (

@@ -11,6 +11,7 @@ import {
   parseCanvasPath,
   parseGraphPath,
   parseWorkspacePath,
+  untitledFolderName,
   untitledPath,
   vaultRoute,
 } from './routes';
@@ -101,5 +102,7 @@ describe('note naming helpers', () => {
   it('generates untitled names', () => {
     expect(untitledPath(1)).toBe('untitled.md');
     expect(untitledPath(2)).toBe('untitled-2.md');
+    expect(untitledFolderName(1)).toBe('untitled');
+    expect(untitledFolderName(2)).toBe('untitled-2');
   });
 });

@@ -73,6 +73,8 @@ interface RenderOptions {
   onOpenNote?: (path: string, newTab?: boolean) => void;
   onPathMoved?: (from: string, to: string) => void;
   onPathDeleted?: (path: string) => void;
+  renamePath?: string | null;
+  onRenamePathHandled?: () => void;
 }
 
 function renderTree(activePath: string | null = null, options: RenderOptions = {}) {
@@ -88,6 +90,8 @@ function renderTree(activePath: string | null = null, options: RenderOptions = {
           onOpenNote={options.onOpenNote}
           onPathMoved={options.onPathMoved}
           onPathDeleted={options.onPathDeleted}
+          renamePath={options.renamePath}
+          onRenamePathHandled={options.onRenamePathHandled}
           onCreateNote={() => undefined}
           creating={false}
         />
@@ -466,6 +470,18 @@ describe('FileTree', () => {
       'use the move action to change folders',
     );
     expect(mockedMoveNote).not.toHaveBeenCalled();
+  });
+
+  it('starts inline rename for a path requested from outside the tree', async () => {
+    const user = userEvent.setup();
+    const onRenamePathHandled = vi.fn();
+    renderTree(null, { renamePath: 'alpha.md', onRenamePathHandled });
+    const input = await screen.findByLabelText('rename alpha');
+    expect(input).toHaveValue('alpha');
+    await user.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(onRenamePathHandled).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('renames a folder inline and remaps bookmarks for files inside it', async () => {

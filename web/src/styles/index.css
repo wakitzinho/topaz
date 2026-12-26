@@ -269,7 +269,7 @@
   max-height: calc(100dvh - 32px);
   padding: 32px 16px 24px;
   overflow-y: auto;
-  background: var(--bg-surface);
+  background: var(--bg-editor);
   border: 1px solid var(--border-hairline);
   border-radius: 12px;
   box-shadow: var(--shadow-elevated);
@@ -451,7 +451,7 @@
   overflow-y: auto;
   border: 1px solid var(--border-default);
   border-radius: 12px;
-  background: var(--bg-elevated);
+  background: var(--bg-editor);
   box-shadow: var(--shadow-elevated);
   animation: topaz-pop var(--motion-fast) var(--ease-topaz);
 }

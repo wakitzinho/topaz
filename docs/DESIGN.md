@@ -301,12 +301,17 @@ bottom-center creation bar and a right-edge zoom rail.
   as the file menu) with `new note` (`PenLine`), `new folder` (`FolderPlus`),
   `new canvas` (`LayoutGrid`) — scoped to that folder. Folder rows also get a
   `rename` item at the top that edits the folder name inline in the tree.
-  Creating a canvas creates `Untitled.canvas` (auto-numbered on collisions),
-  inline-renames it in the tree, and opens it as a tab.
+  Creating a note, folder, or canvas provisionally names it (`untitled.md`,
+  `untitled`, or `Untitled.canvas`, auto-numbered on collisions), creates it
+  immediately without a naming dialog, and starts inline rename in the tree.
+  New notes and canvases also open as tabs.
 - **Inline rename**: renaming a note, canvas, or folder from its context menu
   (or `F2` on a focused tree row) turns the tree row's label into a selected
   text input rather than opening a dialog. `Enter` or blur commits, `Esc`
   cancels, and errors appear in the tree's inline status bar.
+- **Vault chooser**: the launcher panel uses `--bg-editor` and its vault
+  chooser area uses `--bg-surface`; the sidebar vault switcher popup uses the
+  darker `--bg-editor` surface, matching the workspace.
 
 ## 11. Interaction map
 

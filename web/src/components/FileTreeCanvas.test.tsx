@@ -129,11 +129,31 @@ beforeEach(() => {
     return canvasResponse(path);
   });
   mockedCreateNote.mockReset();
-  mockedCreateNote.mockImplementation(async (_vault, payload) =>
-    note(payload.path, payload.path),
-  );
+  mockedCreateNote.mockImplementation(async (_vault, payload) => {
+    const slash = payload.path.lastIndexOf('/');
+    const parent = slash >= 0 ? payload.path.slice(0, slash) : '';
+    const name = slash >= 0 ? payload.path.slice(slash + 1) : payload.path;
+    const entry = { name, path: payload.path, kind: 'note' as const };
+    if (parent) {
+      folderEntries[parent] = [...(folderEntries[parent] ?? []), entry];
+    } else {
+      rootEntries = [...rootEntries, entry];
+    }
+    return note(payload.path, payload.path);
+  });
   mockedCreateFolder.mockReset();
-  mockedCreateFolder.mockResolvedValue({ path: 'docs/2026' });
+  mockedCreateFolder.mockImplementation(async (_vault, path) => {
+    const slash = path.lastIndexOf('/');
+    const parent = slash >= 0 ? path.slice(0, slash) : '';
+    const name = slash >= 0 ? path.slice(slash + 1) : path;
+    const entry = { name, path, kind: 'folder' as const };
+    if (parent) {
+      folderEntries[parent] = [...(folderEntries[parent] ?? []), entry];
+    } else {
+      rootEntries = [...rootEntries, entry];
+    }
+    return { path };
+  });
   mockedRenameFolder.mockReset();
   mockedRenameFolder.mockImplementation(async (_vault, payload) => ({
     path: payload.targetPath,
@@ -275,7 +295,7 @@ describe('FileTree canvases', () => {
     expect(mockedRenameFolder).not.toHaveBeenCalled();
   });
 
-  it('creates a note and a folder inside a folder from the menu', async () => {
+  it('creates a note inside a folder from the menu and starts inline rename', async () => {
     const user = userEvent.setup();
     renderTree();
     const folder = await screen.findByRole('treeitem', { name: /docs/ });
@@ -293,18 +313,48 @@ describe('FileTree canvases', () => {
       });
     });
 
+    const input = await screen.findByLabelText('rename untitled');
+    expect(input).toHaveValue('untitled');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await user.clear(input);
+    await user.type(input, '2026');
+    await user.keyboard('{Enter}');
+    await waitFor(() => {
+      expect(mockedMoveNote).toHaveBeenCalledWith('main', {
+        path: 'docs/untitled.md',
+        targetPath: 'docs/2026.md',
+        updateLinks: true,
+      });
+    });
+  });
+
+  it('creates a folder inside a folder from the menu and starts inline rename', async () => {
+    const user = userEvent.setup();
+    renderTree();
+    const folder = await screen.findByRole('treeitem', { name: /docs/ });
+
     fireEvent.contextMenu(folder, { clientX: 50, clientY: 90 });
     await user.click(
       within(await screen.findByRole('menu')).getByRole('menuitem', {
         name: 'new folder',
       }),
     );
-    const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText('Create a folder inside docs.')).toBeInTheDocument();
-    await user.type(within(dialog).getByLabelText('folder name'), '2026');
-    await user.click(within(dialog).getByRole('button', { name: 'Create folder' }));
     await waitFor(() => {
-      expect(mockedCreateFolder).toHaveBeenCalledWith('main', 'docs/2026');
+      expect(mockedCreateFolder).toHaveBeenCalledWith('main', 'docs/untitled');
+    });
+
+    const input = await screen.findByLabelText('rename untitled');
+    expect(input).toHaveValue('untitled');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await user.clear(input);
+    await user.type(input, '2026');
+    await user.keyboard('{Enter}');
+    await waitFor(() => {
+      expect(mockedRenameFolder).toHaveBeenCalledWith('main', {
+        path: 'docs/untitled',
+        targetPath: 'docs/2026',
+        updateLinks: true,
+      });
     });
   });
 

@@ -23,6 +23,7 @@ import {
 import {
   ApiError,
   createCanvas,
+  createFolder,
   createNote,
   fileOperationErrorMessage,
   listFiles,
@@ -49,12 +50,13 @@ import {
   noteTitleFromPath,
   parentDir,
   replaceFileName,
+  untitledFolderName,
   validateEntryName,
 } from '../lib/routes';
 import type { FileEntry } from '../lib/types';
 import { collectVaultFiles } from '../lib/vaultTree';
 import { EmptyState } from './EmptyState';
-import { DeleteNoteDialog, MoveDialog, NewFolderDialog } from './FileDialogs';
+import { DeleteNoteDialog, MoveDialog } from './FileDialogs';
 
 interface FileTreeProps {
   vault: string;
@@ -65,6 +67,11 @@ interface FileTreeProps {
   onPathMoved?: (from: string, to: string) => void;
   onPathDeleted?: (path: string) => void;
   bookmarkedOnly?: boolean;
+  /** Path to put into inline rename mode, e.g. a note created outside the tree. */
+  renamePath?: string | null;
+  onRenamePathHandled?: () => void;
+  /** Incrementing token that asks the tree to create a root folder inline. */
+  createFolderSignal?: number;
 }
 
 const EMPTY_BOOKMARKS: string[] = [];
@@ -144,6 +151,9 @@ export function FileTree({
   onPathMoved,
   onPathDeleted,
   bookmarkedOnly = false,
+  renamePath = null,
+  onRenamePathHandled,
+  createFolderSignal = 0,
 }: FileTreeProps) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -188,9 +198,9 @@ export function FileTree({
   const [externalDrag, setExternalDrag] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [operationMessage, setOperationMessage] = useState<OperationMessage | null>(null);
-  const [newFolderParent, setNewFolderParent] = useState<string | null>(null);
-  const [inlineRenamePath, setInlineRenamePath] = useState<string | null>(null);
-  const inlineRenameRef = useRef<string | null>(null);
+  const [localRenamePath, setInlineRenamePath] = useState<string | null>(null);
+  const inlineRenamePath = localRenamePath ?? renamePath;
+  const createFolderSignalRef = useRef(createFolderSignal);
 
   const setOperationError = useCallback((message: string | null) => {
     setOperationMessage(message === null ? null : { tone: 'error', text: message });
@@ -234,6 +244,7 @@ export function FileTree({
             });
             queryClient.setQueryData(['note', vault, note.path], note);
             invalidateVaultFiles(queryClient, vault);
+            setInlineRenamePath(note.path);
             openNote(note.path);
             return;
           } catch (error) {
@@ -255,7 +266,6 @@ export function FileTree({
       try {
         const created = await createCanvas(vault, folder);
         invalidateVaultFiles(queryClient, vault);
-        inlineRenameRef.current = created.path;
         setInlineRenamePath(created.path);
         openNote(created.path);
       } catch (error) {
@@ -265,16 +275,45 @@ export function FileTree({
     [openNote, queryClient, setOperationError, vault],
   );
 
+  const createFolderInFolder = useCallback(
+    async (folder: string) => {
+      setOperationError(null);
+      try {
+        for (let index = 1; index <= 20; index += 1) {
+          const target = joinVaultPath(folder, untitledFolderName(index));
+          try {
+            const created = await createFolder(vault, target);
+            invalidateVaultFiles(queryClient, vault);
+            setInlineRenamePath(created.path);
+            return;
+          } catch (error) {
+            if (error instanceof ApiError && error.status === 409) continue;
+            throw error;
+          }
+        }
+        throw new Error('no free untitled name');
+      } catch (error) {
+        setOperationError(fileOperationErrorMessage(error, 'could not create folder'));
+      }
+    },
+    [queryClient, setOperationError, vault],
+  );
+
   const startInlineRename = useCallback((path: string) => {
-    inlineRenameRef.current = path;
     setInlineRenamePath(path);
   }, []);
 
+  useEffect(() => {
+    if (createFolderSignal === createFolderSignalRef.current) return;
+    createFolderSignalRef.current = createFolderSignal;
+    void createFolderInFolder('');
+  }, [createFolderInFolder, createFolderSignal]);
+
   const commitInlineRename = useCallback(
     async (fromPath: string, value: string, kind: FileEntry['kind']) => {
-      if (inlineRenameRef.current !== fromPath) return;
-      inlineRenameRef.current = null;
+      if (inlineRenamePath !== fromPath) return;
       setInlineRenamePath(null);
+      onRenamePathHandled?.();
       const trimmed = value.trim();
       if (!trimmed) return;
       if (kind === 'folder') {
@@ -316,13 +355,13 @@ export function FileTree({
         setOperationError(fileOperationErrorMessage(error, 'could not rename file'));
       }
     },
-    [moveMutation, renameFolderMutation, setOperationError],
+    [inlineRenamePath, moveMutation, onRenamePathHandled, renameFolderMutation, setOperationError],
   );
 
   const cancelInlineRename = useCallback(() => {
-    inlineRenameRef.current = null;
     setInlineRenamePath(null);
-  }, []);
+    onRenamePathHandled?.();
+  }, [onRenamePathHandled]);
 
   const dropMove = useCallback(
     async (path: string, destination: string) => {
@@ -742,20 +781,12 @@ export function FileTree({
           }}
           onNewFolder={(folder) => {
             closeMenu();
-            setNewFolderParent(folder);
+            void createFolderInFolder(folder);
           }}
           onNewCanvas={(folder) => {
             closeMenu();
             void createCanvasInFolder(folder);
           }}
-        />
-      ) : null}
-
-      {newFolderParent !== null ? (
-        <NewFolderDialog
-          vault={vault}
-          parent={newFolderParent}
-          onClose={() => setNewFolderParent(null)}
         />
       ) : null}
 

@@ -43,7 +43,7 @@ export function VaultLauncher({
         <p className="mt-1 text-[12px] text-secondary">Version 0.1.0</p>
       </div>
 
-      <div className="mt-7 overflow-hidden rounded-[8px] border border-hairline bg-elevated">
+      <div className="mt-7 overflow-hidden rounded-[8px] border border-hairline bg-surface">
         {vaults.length > 0 ? (
           <div className="topaz-scroll max-h-[220px] overflow-y-auto">
             {vaults.map((vault, index) => (

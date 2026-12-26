@@ -16,7 +16,6 @@ import {
   SquarePen,
 } from 'lucide-react';
 import { FileTree } from './FileTree';
-import { NewFolderDialog } from './FileDialogs';
 import { GemMark } from './GemMark';
 import { vaultRoute } from '../lib/routes';
 import type { Vault } from '../lib/types';
@@ -37,6 +36,8 @@ interface SidebarProps {
   onOpenSettings: () => void;
   onOpenSearch: () => void;
   showMiniSidebar?: boolean;
+  renamePath?: string | null;
+  onRenamePathHandled?: () => void;
 }
 
 export function Sidebar({
@@ -55,11 +56,13 @@ export function Sidebar({
   onOpenSettings,
   onOpenSearch,
   showMiniSidebar = false,
+  renamePath = null,
+  onRenamePathHandled,
 }: SidebarProps) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [treeResetKey, setTreeResetKey] = useState(0);
-  const [newFolderOpen, setNewFolderOpen] = useState(false);
+  const [createFolderSignal, setCreateFolderSignal] = useState(0);
   const [bookmarkedOnly, setBookmarkedOnly] = useState(false);
   const [vaultMenuOpen, setVaultMenuOpen] = useState(false);
   const vaultSwitcherRef = useRef<HTMLDivElement>(null);
@@ -184,7 +187,10 @@ export function Sidebar({
             className="topaz-icon-btn"
             aria-label="new folder"
             title="new folder"
-            onClick={() => setNewFolderOpen(true)}
+            onClick={() => {
+              setBookmarkedOnly(false);
+              setCreateFolderSignal((value) => value + 1);
+            }}
           >
             <FolderPlus size={16} aria-hidden="true" />
           </button>
@@ -244,6 +250,9 @@ export function Sidebar({
             onCreateNote={onCreateNote}
             creating={creating}
             bookmarkedOnly={bookmarkedOnly}
+            renamePath={renamePath}
+            onRenamePathHandled={onRenamePathHandled}
+            createFolderSignal={createFolderSignal}
           />
         </div>
 
@@ -312,9 +321,6 @@ export function Sidebar({
           </button>
         </div>
       </div>
-      {newFolderOpen ? (
-        <NewFolderDialog vault={vault} onClose={() => setNewFolderOpen(false)} />
-      ) : null}
     </aside>
   );
 }
