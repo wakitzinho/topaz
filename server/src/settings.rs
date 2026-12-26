@@ -21,6 +21,7 @@ pub struct AppearanceSettings {
     pub accent: String,
     pub font_family: String,
     pub font_size: u32,
+    pub show_mini_sidebar: bool,
 }
 
 impl Default for AppearanceSettings {
@@ -29,6 +30,7 @@ impl Default for AppearanceSettings {
             accent: DEFAULT_ACCENT.to_string(),
             font_family: DEFAULT_FONT_FAMILY.to_string(),
             font_size: DEFAULT_FONT_SIZE,
+            show_mini_sidebar: true,
         }
     }
 }

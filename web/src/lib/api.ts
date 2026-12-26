@@ -10,6 +10,7 @@ import type {
   FilesResponse,
   FolderResponse,
   Note,
+  SearchResponse,
   SessionResponse,
   Vault,
   VaultsResponse,
@@ -276,6 +277,17 @@ export function putCanvas(
     method: 'PUT',
     body: payload,
   });
+}
+
+export function searchVault(
+  vault: string,
+  q: string,
+  limit = 50,
+): Promise<SearchResponse> {
+  const params = new URLSearchParams({ q, limit: String(limit) });
+  return request<SearchResponse>(
+    `/api/vaults/${encodeURIComponent(vault)}/search?${params.toString()}`,
+  );
 }
 
 export function getGraph(vault: string): Promise<GraphData> {

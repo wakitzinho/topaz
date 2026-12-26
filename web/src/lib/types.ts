@@ -56,3 +56,14 @@ export interface CanvasConflictPayload {
   error?: string;
   current?: CanvasResponse | null;
 }
+
+export interface SearchHit {
+  path: string;
+  title: string;
+  snippet: string;
+  filenameMatch: boolean;
+}
+
+export interface SearchResponse {
+  results: SearchHit[];
+}

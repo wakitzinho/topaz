@@ -72,8 +72,8 @@ tells all open clients (the saving client skips its own echo via a client id).
   remains the source of truth.
 - Every vault gets a hidden `.topaz/` metadata folder. It contains
   `graph.json` (graph view settings) and `settings.json` (per-vault UI
-  settings: accent color, editor font/size, inline-title/spellcheck/
-  line-length, startup/focus/link/delete behaviour, plus uploaded custom
+  settings: mini sidebar toggle, accent color, editor font/size, inline-title/
+  spellcheck/line-length, startup/focus/link/delete behaviour, plus uploaded custom
   fonts), created with defaults when missing and never exposed through the
   file tree. Uploaded fonts live in `.topaz/fonts/` and deleted notes in
   `.topaz/trash/` (same hidden folder, so both stay out of the tree/index).

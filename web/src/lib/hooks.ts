@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -21,6 +22,16 @@ import { DEFAULT_SETTINGS } from './settings';
 import type { CustomFont, DeleteMode, VaultSettings } from './settings';
 import { useBookmarkStore } from './bookmarks';
 import type { Note, SessionResponse } from './types';
+
+/** Debounce a value for search inputs without blocking typing. */
+export function useDebouncedValue<T>(value: T, delayMs: number): T {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebounced(value), delayMs);
+    return () => window.clearTimeout(timer);
+  }, [value, delayMs]);
+  return debounced;
+}
 
 export function settingsQueryKey(vault: string): string[] {
   return ['settings', vault];

@@ -1687,12 +1687,13 @@ async fn vault_settings_default_round_trip_and_validate() {
     assert_eq!(body["appearance"]["accent"], "#e8a33d");
     assert_eq!(body["appearance"]["fontFamily"], "Inter");
     assert_eq!(body["appearance"]["fontSize"], 16);
+    assert_eq!(body["appearance"]["showMiniSidebar"], true);
     assert_eq!(body["files"]["startup"], "vault-picker");
     assert_eq!(body["files"]["deleteMode"], "trash");
     assert!(app.vault_root().join(".topaz/settings.json").is_file());
 
     let updated = json!({
-        "appearance": { "accent": "#57ab6d", "fontFamily": "Roboto", "fontSize": 20 },
+        "appearance": { "accent": "#57ab6d", "fontFamily": "Roboto", "fontSize": 20, "showMiniSidebar": false },
         "editor": { "inlineTitle": false, "spellcheck": false, "readableLineLength": false },
         "files": {
             "startup": "last-opened",
@@ -1717,6 +1718,7 @@ async fn vault_settings_default_round_trip_and_validate() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["appearance"]["fontSize"], 20);
+    assert_eq!(body["appearance"]["showMiniSidebar"], false);
     assert_eq!(body["editor"]["inlineTitle"], false);
 
     let mut invalid = updated.clone();
@@ -2834,4 +2836,117 @@ async fn rename_folder_moves_children_and_rewrites_links_and_canvases() {
     }
     assert!(app.vault_root().join("manual/Alpha.md").is_file());
     assert!(!app.vault_root().join("archive/manual").exists());
+}
+
+#[tokio::test]
+async fn search_matches_filenames_and_note_words() {
+    let app = fixture();
+    let cookie = login(&app.router).await;
+    app.write_note(
+        "Alpha.md",
+        "# Alpha\n\nThe golden lighthouse keeps watch.\n",
+    );
+    app.write_note(
+        "notes/Lighthouse.md",
+        "# Lighthouse\n\nA beacon on the coast.\n",
+    );
+    app.write_note("notes/Weather.md", "# Weather\n\nStormy seas and rain.\n");
+    app.write_note("cover.png", "not markdown");
+
+    // Word search returns the note containing the word, with a snippet.
+    let (status, _, body) = send(
+        &app.router,
+        with_cookie(
+            json_request(Method::GET, "/api/vaults/main/search?q=golden", None),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let results = body["results"].as_array().unwrap();
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0]["path"], "Alpha.md");
+    assert_eq!(results[0]["title"], "Alpha");
+    assert!(results[0]["snippet"].as_str().unwrap().contains("golden"));
+
+    // Filename matches rank above body-only matches and mark filenameMatch.
+    let (status, _, body) = send(
+        &app.router,
+        with_cookie(
+            json_request(Method::GET, "/api/vaults/main/search?q=lighthouse", None),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let results = body["results"].as_array().unwrap();
+    assert_eq!(results.len(), 2);
+    assert_eq!(results[0]["path"], "notes/Lighthouse.md");
+    assert_eq!(results[0]["filenameMatch"], true);
+    assert_eq!(results[1]["path"], "Alpha.md");
+    assert_eq!(results[1]["filenameMatch"], false);
+
+    // Non-markdown files are searchable by filename too.
+    let (status, _, body) = send(
+        &app.router,
+        with_cookie(
+            json_request(Method::GET, "/api/vaults/main/search?q=cover", None),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let results = body["results"].as_array().unwrap();
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0]["path"], "cover.png");
+    assert_eq!(results[0]["filenameMatch"], true);
+    assert_eq!(results[0]["snippet"], "");
+
+    // Multiple terms can match across filename and body.
+    let (status, _, body) = send(
+        &app.router,
+        with_cookie(
+            json_request(
+                Method::GET,
+                "/api/vaults/main/search?q=Lighthouse+beacon",
+                None,
+            ),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let results = body["results"].as_array().unwrap();
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0]["path"], "notes/Lighthouse.md");
+
+    // Limit, empty query and auth guard.
+    let (status, _, body) = send(
+        &app.router,
+        with_cookie(
+            json_request(Method::GET, "/api/vaults/main/search?q=&limit=1", None),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["results"].as_array().unwrap().len(), 0);
+
+    let (status, _, body) = send(
+        &app.router,
+        with_cookie(
+            json_request(Method::GET, "/api/vaults/main/search?q=the&limit=1", None),
+            &cookie,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body["results"].as_array().unwrap().len() <= 1);
+
+    let (status, _, _) = send(
+        &app.router,
+        json_request(Method::GET, "/api/vaults/main/search?q=the", None),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
 }

@@ -206,6 +206,21 @@ export function SettingsDialog({ vault, onClose }: SettingsDialogProps) {
             {tab === 'appearance' ? (
               <div className="space-y-6">
                 <section>
+                  <h3 className="mb-1 text-[13px] font-medium text-primary">layout</h3>
+                  <ToggleRow
+                    label="mini sidebar"
+                    help="show a narrow app rail to the left of the file sidebar with the logo, sidebar collapse, quick switcher, graph view and new canvas."
+                    checked={draft.appearance.showMiniSidebar}
+                    onChange={(showMiniSidebar) =>
+                      change({
+                        ...draft,
+                        appearance: { ...draft.appearance, showMiniSidebar },
+                      })
+                    }
+                  />
+                </section>
+
+                <section>
                   <h3 className="mb-1 text-[13px] font-medium text-primary">accent color</h3>
                   <p className="mb-3 text-[12px] text-secondary">
                     drag in the square for saturation and brightness, use the strip below

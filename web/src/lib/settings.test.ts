@@ -18,6 +18,13 @@ describe('normalizeSettings', () => {
     expect(settings.files.startup).toBe('vault-picker');
     expect(settings.files.deleteMode).toBe('trash');
     expect(settings.editor.inlineTitle).toBe(true);
+    expect(settings.appearance.showMiniSidebar).toBe(true);
+  });
+
+  it('honours the mini sidebar appearance toggle', () => {
+    expect(normalizeSettings({ appearance: { showMiniSidebar: false } }).appearance.showMiniSidebar).toBe(
+      false,
+    );
   });
 
   it('clamps font size and rejects bad enum values', () => {

@@ -11,6 +11,7 @@ export interface VaultSettings {
     accent: string;
     fontFamily: string;
     fontSize: number;
+    showMiniSidebar: boolean;
   };
   editor: {
     inlineTitle: boolean;
@@ -61,6 +62,7 @@ export const DEFAULT_SETTINGS: VaultSettings = {
     accent: DEFAULT_ACCENT,
     fontFamily: DEFAULT_FONT_FAMILY,
     fontSize: DEFAULT_FONT_SIZE,
+    showMiniSidebar: true,
   },
   editor: {
     inlineTitle: true,
@@ -112,7 +114,12 @@ export function normalizeSettings(input: unknown): VaultSettings {
     : [];
 
   return {
-    appearance: { accent, fontFamily, fontSize },
+    appearance: {
+      accent,
+      fontFamily,
+      fontSize,
+      showMiniSidebar: appearance.showMiniSidebar !== false,
+    },
     editor: {
       inlineTitle: editor.inlineTitle !== false,
       spellcheck: editor.spellcheck !== false,

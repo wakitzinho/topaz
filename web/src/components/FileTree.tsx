@@ -52,6 +52,7 @@ import {
   validateEntryName,
 } from '../lib/routes';
 import type { FileEntry } from '../lib/types';
+import { collectVaultFiles } from '../lib/vaultTree';
 import { EmptyState } from './EmptyState';
 import { DeleteNoteDialog, MoveDialog, NewFolderDialog } from './FileDialogs';
 
@@ -63,6 +64,7 @@ interface FileTreeProps {
   onOpenNote?: (path: string, newTab?: boolean) => void;
   onPathMoved?: (from: string, to: string) => void;
   onPathDeleted?: (path: string) => void;
+  bookmarkedOnly?: boolean;
 }
 
 const EMPTY_BOOKMARKS: string[] = [];
@@ -141,6 +143,7 @@ export function FileTree({
   onOpenNote,
   onPathMoved,
   onPathDeleted,
+  bookmarkedOnly = false,
 }: FileTreeProps) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -156,6 +159,17 @@ export function FileTree({
   );
   const toggleBookmark = useBookmarkStore((state) => state.toggleBookmark);
   const bookmarkedSet = useMemo(() => new Set(bookmarkedPaths), [bookmarkedPaths]);
+  const allFilesQuery = useQuery({
+    queryKey: ['all-notes', vault],
+    queryFn: () => collectVaultFiles(vault),
+    enabled: bookmarkedOnly,
+    retry: false,
+    staleTime: 10_000,
+  });
+  const bookmarkedEntries = useMemo(
+    () => (allFilesQuery.data ?? []).filter((entry) => bookmarkedSet.has(entry.path)),
+    [allFilesQuery.data, bookmarkedSet],
+  );
 
   const moveMutation = useMoveNote(vault, onPathMoved, activePath);
   const renameFolderMutation = useRenameFolder(vault, onPathMoved, activePath);
@@ -583,7 +597,51 @@ export function FileTree({
         </div>
       ) : null}
 
-      {entries.length === 0 ? (
+      {bookmarkedOnly ? (
+        allFilesQuery.isPending ? (
+          <div role="status" className="px-4 py-3 text-[12px] text-muted">
+            loading bookmarks…
+          </div>
+        ) : allFilesQuery.isError ? (
+          <EmptyState
+            compact
+            title="couldn't load bookmarks"
+            description="check the server connection."
+            action={
+              <button
+                type="button"
+                className="topaz-btn topaz-btn-ghost"
+                onClick={() => allFilesQuery.refetch()}
+              >
+                retry
+              </button>
+            }
+          />
+        ) : bookmarkedEntries.length === 0 ? (
+          <EmptyState
+            compact
+            title="no bookmarks yet"
+            description="right-click a file and choose bookmark to pin it here."
+          />
+        ) : (
+          <ul role="tree" aria-label="bookmarked files" className="relative pb-1">
+            {bookmarkedEntries.map((entry) => (
+              <NoteRow
+                key={entry.path}
+                entry={entry}
+                depth={0}
+                activePath={activePath}
+                draggingPath={draggingPath}
+                bookmarked
+                handlers={handlers}
+                inlineRenamePath={inlineRenamePath}
+                onInlineRenameCommit={commitInlineRename}
+                onInlineRenameCancel={cancelInlineRename}
+              />
+            ))}
+          </ul>
+        )
+      ) : entries.length === 0 ? (
         <EmptyState
           compact
           title="no notes yet"

@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { Sidebar } from './Sidebar';
 import { createFolder, listFiles } from '../lib/api';
+import { useBookmarkStore } from '../lib/bookmarks';
 
 vi.mock('../lib/api', () => ({
   ApiError: class ApiError extends Error {
@@ -49,9 +50,13 @@ beforeEach(() => {
   mockedListFiles.mockResolvedValue({ path: '', entries: [] });
   mockedCreateFolder.mockReset();
   mockedCreateFolder.mockResolvedValue({ path: 'projects/2026' });
+  useBookmarkStore.setState({ byVault: {} });
 });
 
-function renderSidebar(onOpenSettings: () => void = () => undefined) {
+function renderSidebar(
+  onOpenSettings: () => void = () => undefined,
+  onOpenSearch: () => void = () => undefined,
+) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -71,6 +76,7 @@ function renderSidebar(onOpenSettings: () => void = () => undefined) {
           createError={null}
           onToggleSidebar={() => undefined}
           onOpenSettings={onOpenSettings}
+          onOpenSearch={onOpenSearch}
         />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -133,5 +139,35 @@ describe('Sidebar', () => {
     // fireEvent returns false when the handler calls preventDefault.
     expect(fireEvent.dragOver(toolbarButton, { dataTransfer })).toBe(false);
     expect(fireEvent.drop(toolbarButton, { dataTransfer })).toBe(false);
+  });
+
+  it('opens the vault search popup from the toolbar', async () => {
+    const user = userEvent.setup();
+    const onOpenSearch = vi.fn();
+    renderSidebar(() => undefined, onOpenSearch);
+    await user.click(screen.getByRole('button', { name: 'search vault' }));
+    expect(onOpenSearch).toHaveBeenCalledTimes(1);
+  });
+
+  it('filters the tree to bookmarked files', async () => {
+    const user = userEvent.setup();
+    mockedListFiles.mockResolvedValue({
+      path: '',
+      entries: [
+        { name: 'Alpha.md', path: 'Alpha.md', kind: 'note' },
+        { name: 'Beta.md', path: 'Beta.md', kind: 'note' },
+      ],
+    });
+    useBookmarkStore.getState().toggleBookmark('main', 'Beta.md');
+    renderSidebar();
+
+    expect(await screen.findByRole('treeitem', { name: 'Alpha' })).toBeInTheDocument();
+    const filter = screen.getByRole('button', { name: 'show bookmarked files' });
+    await user.click(filter);
+    expect(filter).toHaveAttribute('aria-pressed', 'true');
+
+    expect(await screen.findByRole('tree', { name: 'bookmarked files' })).toBeInTheDocument();
+    expect(screen.getByRole('treeitem', { name: /Beta/ })).toBeInTheDocument();
+    expect(screen.queryByRole('treeitem', { name: 'Alpha' })).not.toBeInTheDocument();
   });
 });

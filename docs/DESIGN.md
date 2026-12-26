@@ -41,6 +41,7 @@ Metrics:
 
 | Element            | Value |
 | ------------------ | ----- |
+| Mini sidebar       | 48px rail (`--bg-surface`, hairline divider), optional in appearance settings |
 | Left sidebar       | 260px default, 200-400px resizable |
 | Topbar / tab height| 38px, with the active tab merging into the editor |
 | Note toolbar       | 44px |
@@ -59,8 +60,8 @@ Dark only. Cool graphite surfaces, a grey sidebar, a cold near-black editor, and
 :root {
   /* Surfaces: cool graphite, grey sidebar, darker editor */
   --bg-app:        #141619;
-  --bg-surface:    #27292d;   /* grey sidebar, panels */
-  --bg-editor:     #1a1c1f;   /* cold near-black editor */
+  --bg-surface:    #282828;   /* grey sidebar, panels */
+  --bg-editor:     #1c1c1c;   /* near-black editor/workspace */
   --bg-elevated:   #2f3237;   /* menus, modals, tooltips */
   --bg-hover:      #32353b;
   --bg-active:     #3a3e45;

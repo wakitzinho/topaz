@@ -3,11 +3,13 @@ import type { CSSProperties, DragEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import {
+  Bookmark,
   ChevronDown,
   ChevronsDownUp,
   FolderPlus,
   PanelLeft,
   RefreshCw,
+  Search,
   Settings,
   SquarePen,
 } from 'lucide-react';
@@ -31,6 +33,8 @@ interface SidebarProps {
   createError: string | null;
   onToggleSidebar: () => void;
   onOpenSettings: () => void;
+  onOpenSearch: () => void;
+  showMiniSidebar?: boolean;
 }
 
 export function Sidebar({
@@ -47,11 +51,14 @@ export function Sidebar({
   createError,
   onToggleSidebar,
   onOpenSettings,
+  onOpenSearch,
+  showMiniSidebar = false,
 }: SidebarProps) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [treeResetKey, setTreeResetKey] = useState(0);
   const [newFolderOpen, setNewFolderOpen] = useState(false);
+  const [bookmarkedOnly, setBookmarkedOnly] = useState(false);
 
   const options = vaults.some((item) => item.name === vault)
     ? vaults
@@ -85,29 +92,31 @@ export function Sidebar({
       }
     >
       <div className="topaz-sidebar-inner">
-        <div className="topaz-sidebar-topbar">
-          <button
-            type="button"
-            className="topaz-topbar-icon text-accent"
-            aria-label="all vaults"
-            title="all vaults"
-            onClick={() => navigate('/', { state: { showPicker: true } })}
-          >
-            <GemMark size={18} />
-          </button>
-          <div className="flex-1" />
-          <button
-            type="button"
-            className="topaz-topbar-icon"
-            aria-label="toggle file sidebar"
-            aria-controls="topaz-sidebar"
-            aria-pressed={open}
-            title="toggle sidebar (ctrl+b)"
-            onClick={onToggleSidebar}
-          >
-            <PanelLeft size={17} aria-hidden="true" />
-          </button>
-        </div>
+        {!showMiniSidebar ? (
+          <div className="topaz-sidebar-topbar">
+            <button
+              type="button"
+              className="topaz-topbar-icon text-accent"
+              aria-label="all vaults"
+              title="all vaults"
+              onClick={() => navigate('/', { state: { showPicker: true } })}
+            >
+              <GemMark size={18} />
+            </button>
+            <div className="flex-1" />
+            <button
+              type="button"
+              className="topaz-topbar-icon"
+              aria-label="toggle file sidebar"
+              aria-controls="topaz-sidebar"
+              aria-pressed={open}
+              title="toggle sidebar (ctrl+b)"
+              onClick={onToggleSidebar}
+            >
+              <PanelLeft size={17} aria-hidden="true" />
+            </button>
+          </div>
+        ) : null}
 
         <div className="topaz-sidebar-toolbar">
           <button
@@ -128,6 +137,25 @@ export function Sidebar({
             onClick={() => setNewFolderOpen(true)}
           >
             <FolderPlus size={16} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="topaz-icon-btn"
+            aria-label="show bookmarked files"
+            aria-pressed={bookmarkedOnly}
+            title="bookmarked files"
+            onClick={() => setBookmarkedOnly((current) => !current)}
+          >
+            <Bookmark size={15} aria-hidden="true" fill={bookmarkedOnly ? 'currentColor' : 'none'} />
+          </button>
+          <button
+            type="button"
+            className="topaz-icon-btn"
+            aria-label="search vault"
+            title="search files (ctrl+shift+f)"
+            onClick={onOpenSearch}
+          >
+            <Search size={16} aria-hidden="true" />
           </button>
           <button
             type="button"
@@ -165,6 +193,7 @@ export function Sidebar({
             onPathDeleted={onPathDeleted}
             onCreateNote={onCreateNote}
             creating={creating}
+            bookmarkedOnly={bookmarkedOnly}
           />
         </div>
 

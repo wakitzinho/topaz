@@ -2,6 +2,7 @@ pub mod attachments;
 pub mod canvases;
 pub mod graph;
 pub mod notes;
+pub mod search;
 pub mod settings;
 pub mod vaults;
 
@@ -61,6 +62,7 @@ pub fn build_router(state: AppState) -> Router {
             "/vaults/{vault}/settings/fonts/{*file}",
             get(settings::get_font).delete(settings::delete_font),
         )
+        .route("/vaults/{vault}/search", get(search::search_notes))
         .route("/vaults/{vault}/graph", get(graph::get_graph))
         .route(
             "/vaults/{vault}/graph/settings",

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -18,11 +18,16 @@ import {
   SquarePen,
   X,
 } from 'lucide-react';
-import { ApiError, getNote, listVaults } from '../lib/api';
+import { ApiError, createCanvas, getNote, listVaults } from '../lib/api';
 import { isImagePath } from '../lib/attachments';
 import { formatWords, saveStatusLabel } from '../lib/format';
 import type { SaveStatus, TextStats } from '../lib/format';
-import { useCreateNote, useLogout, useVaultSettings } from '../lib/hooks';
+import {
+  invalidateVaultFiles,
+  useCreateNote,
+  useLogout,
+  useVaultSettings,
+} from '../lib/hooks';
 import { applySettingsToDocument, setLastOpen } from '../lib/settings';
 import {
   GRAPH_TAB,
@@ -50,7 +55,9 @@ import { GraphView } from './GraphView';
 import { CanvasView } from '../canvas/CanvasView';
 import { NoteEditor } from './NoteEditor';
 import { QuickSwitcher } from './QuickSwitcher';
+import { Ribbon } from './Ribbon';
 import { SettingsDialog } from './SettingsDialog';
+import { VaultSearchDialog } from './VaultSearchDialog';
 import { Sidebar } from './Sidebar';
 
 function useIsMobile(): boolean {
@@ -150,6 +157,7 @@ function Workspace({ vault, notePath, graph = false, canvasPath = null }: Worksp
   const location = useLocation();
   const isMobile = useIsMobile();
   const logoutMutation = useLogout();
+  const queryClient = useQueryClient();
   const activeTabKey = graph ? GRAPH_TAB : canvasPath ?? notePath;
   const [mobileDrawer, setMobileDrawer] = useState<{
     tabKey: string | null;
@@ -170,9 +178,11 @@ function Workspace({ vault, notePath, graph = false, canvasPath = null }: Worksp
   const sidebarOpen = isMobile ? mobileSidebarOpen : leftOpen;
   const [dragging, setDragging] = useState(false);
   const [switcherOpen, setSwitcherOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const settingsQuery = useVaultSettings(vault);
   const settings = settingsQuery.data;
+  const showMiniSidebar = settings?.appearance.showMiniSidebar ?? true;
 
   useEffect(() => {
     if (settings) applySettingsToDocument(settings, vault);
@@ -339,6 +349,14 @@ function Workspace({ vault, notePath, graph = false, canvasPath = null }: Worksp
     [activeTabKey, navigate, settings?.files.focusNewTabs, vault],
   );
 
+  const createCanvasMutation = useMutation({
+    mutationFn: () => createCanvas(vault, ''),
+    onSuccess: (created) => {
+      invalidateVaultFiles(queryClient, vault);
+      openNote(created.path);
+    },
+  });
+
   const activeTabKeyRef = useRef(activeTabKey);
   useLayoutEffect(() => {
     activeTabKeyRef.current = activeTabKey;
@@ -441,6 +459,34 @@ function Workspace({ vault, notePath, graph = false, canvasPath = null }: Worksp
     [closeTab],
   );
 
+  const toggleGraph = useCallback(() => {
+    if (graph) {
+      const last = lastNotePathRef.current;
+      let previous = last && tabs.includes(last) && last !== GRAPH_TAB ? last : null;
+      if (!previous) {
+        for (let index = tabs.length - 1; index >= 0; index -= 1) {
+          if (tabs[index] !== GRAPH_TAB) {
+            previous = tabs[index];
+            break;
+          }
+        }
+      }
+      navigate(previous ? tabRoute(vault, previous) : vaultRoute(vault));
+    } else {
+      setTabs((current) => {
+        const withActive =
+          activeTabKey && !current.includes(activeTabKey)
+            ? [...current, activeTabKey]
+            : current;
+        if (withActive.includes(GRAPH_TAB)) {
+          return [...withActive.filter((item) => item !== GRAPH_TAB), GRAPH_TAB];
+        }
+        return [...withActive, GRAPH_TAB];
+      });
+      navigate(graphRoute(vault));
+    }
+  }, [activeTabKey, graph, navigate, tabs, vault]);
+
   useEffect(() => {
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
       if (event.altKey && event.key === 'ArrowLeft') {
@@ -468,53 +514,27 @@ function Workspace({ vault, notePath, graph = false, canvasPath = null }: Worksp
       } else if (key === 'b') {
         event.preventDefault();
         toggleSidebar();
+      } else if (event.shiftKey && key === 'f') {
+        event.preventDefault();
+        setSearchOpen(true);
       } else if (key === 'o' || key === 'p') {
         event.preventDefault();
         setSwitcherOpen(true);
       } else if (key === 'g') {
         event.preventDefault();
-        if (graph) {
-          const last = lastNotePathRef.current;
-          let previous =
-            last && tabs.includes(last) && last !== GRAPH_TAB ? last : null;
-          if (!previous) {
-            for (let index = tabs.length - 1; index >= 0; index -= 1) {
-              if (tabs[index] !== GRAPH_TAB) {
-                previous = tabs[index];
-                break;
-              }
-            }
-          }
-          navigate(previous ? tabRoute(vault, previous) : vaultRoute(vault));
-        } else {
-          setTabs((current) => {
-            const withActive =
-              activeTabKey && !current.includes(activeTabKey)
-                ? [...current, activeTabKey]
-                : current;
-            if (withActive.includes(GRAPH_TAB)) {
-              return [...withActive.filter((item) => item !== GRAPH_TAB), GRAPH_TAB];
-            }
-            return [...withActive, GRAPH_TAB];
-          });
-          navigate(graphRoute(vault));
-        }
+        toggleGraph();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
-    activeTabKey,
     createNote,
     goBack,
     goForward,
-    graph,
     historyIndex,
     historyLength,
-    navigate,
-    tabs,
+    toggleGraph,
     toggleSidebar,
-    vault,
   ]);
 
   const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
@@ -569,7 +589,11 @@ function Workspace({ vault, notePath, graph = false, canvasPath = null }: Worksp
     ? createNoteMutation.error instanceof Error
       ? createNoteMutation.error.message
       : 'could not create note'
-    : null;
+    : createCanvasMutation.isError
+      ? createCanvasMutation.error instanceof Error
+        ? createCanvasMutation.error.message
+        : 'could not create canvas'
+      : null;
 
   const activeTitle = graph
     ? 'graph'
@@ -593,6 +617,18 @@ function Workspace({ vault, notePath, graph = false, canvasPath = null }: Worksp
 
   return (
     <div className="topaz-workspace flex h-full min-h-0 bg-editor">
+      {showMiniSidebar ? (
+        <Ribbon
+          sidebarOpen={sidebarOpen}
+          graphOpen={graph}
+          creatingCanvas={createCanvasMutation.isPending}
+          onToggleSidebar={toggleSidebar}
+          onOpenQuickSwitcher={() => setSwitcherOpen(true)}
+          onOpenGraph={toggleGraph}
+          onCreateCanvas={() => createCanvasMutation.mutate()}
+        />
+      ) : null}
+
       <Sidebar
         vault={vault}
         vaults={vaultList}
@@ -607,6 +643,8 @@ function Workspace({ vault, notePath, graph = false, canvasPath = null }: Worksp
         createError={createError}
         onToggleSidebar={toggleSidebar}
         onOpenSettings={() => setSettingsOpen(true)}
+        onOpenSearch={() => setSearchOpen(true)}
+        showMiniSidebar={showMiniSidebar}
       />
 
       {isMobile && mobileSidebarOpen ? (
@@ -1014,6 +1052,17 @@ function Workspace({ vault, notePath, graph = false, canvasPath = null }: Worksp
           onClose={() => setSwitcherOpen(false)}
           onSelect={(path) => {
             setSwitcherOpen(false);
+            openNote(path);
+          }}
+        />
+      ) : null}
+
+      {searchOpen ? (
+        <VaultSearchDialog
+          vault={vault}
+          onClose={() => setSearchOpen(false)}
+          onSelect={(path) => {
+            setSearchOpen(false);
             openNote(path);
           }}
         />

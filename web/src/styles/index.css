@@ -293,6 +293,36 @@
 }
 
 /* Workspace shell */
+.topaz-ribbon {
+  position: relative;
+  z-index: 12;
+  flex: 0 0 48px;
+  width: 48px;
+  background: var(--bg-surface);
+  border-right: 1px solid var(--border-hairline);
+}
+
+.topaz-ribbon .topaz-icon-btn {
+  width: 34px;
+  height: 34px;
+  color: var(--text-muted);
+}
+
+.topaz-ribbon .topaz-icon-btn:hover:not(:disabled) {
+  color: var(--text-primary);
+}
+
+.topaz-ribbon .topaz-icon-btn[aria-label="open in graph view"][aria-pressed="true"] {
+  color: var(--accent);
+}
+
+.topaz-ribbon-separator {
+  width: 20px;
+  height: 1px;
+  flex: none;
+  background: var(--border-hairline);
+}
+
 .topaz-sidebar {
   position: relative;
   z-index: 10;
@@ -325,9 +355,9 @@
   flex: none;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  height: 40px;
-  padding: 0 8px;
+  gap: 2px;
+  height: 38px;
+  padding: 0 6px;
 }
 
 .topaz-sidebar-footer {
@@ -731,6 +761,43 @@
   color: var(--text-primary);
 }
 
+/* Vault search results */
+.topaz-search-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 13px;
+  text-align: left;
+}
+
+.topaz-search-row[data-active="true"] {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.topaz-search-row-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.topaz-search-snippet {
+  padding-left: 23px;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* File tree */
 .topaz-tree-row {
   display: flex;
@@ -849,9 +916,36 @@
 }
 
 @media (max-width: 767px) {
-  .topaz-sidebar {
+  .topaz-workspace {
+    padding-top: 48px;
+  }
+
+  .topaz-ribbon {
     position: fixed;
     top: 0;
+    left: 0;
+    right: 0;
+    z-index: 25;
+    height: 48px;
+    width: auto;
+    flex: none;
+    border-right: 0;
+    border-bottom: 1px solid var(--border-hairline);
+  }
+
+  .topaz-ribbon .topaz-icon-btn {
+    width: 40px;
+    height: 40px;
+  }
+
+  .topaz-ribbon-separator {
+    width: 1px;
+    height: 20px;
+  }
+
+  .topaz-sidebar {
+    position: fixed;
+    top: 48px;
     bottom: 0;
     left: 0;
     z-index: 30;

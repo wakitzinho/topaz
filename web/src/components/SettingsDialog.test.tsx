@@ -25,7 +25,7 @@ const mockedGetSettings = vi.mocked(getSettings);
 const mockedPutSettings = vi.mocked(putSettings);
 
 const DEFAULTS = {
-  appearance: { accent: '#e8a33d', fontFamily: 'Inter', fontSize: 16 },
+  appearance: { accent: '#e8a33d', fontFamily: 'Inter', fontSize: 16, showMiniSidebar: true },
   editor: { inlineTitle: true, spellcheck: true, readableLineLength: true },
   files: {
     startup: 'vault-picker' as const,
@@ -82,6 +82,25 @@ describe('SettingsDialog', () => {
     }
     expect(within(dialog).getByLabelText('font size')).toHaveValue('16');
     expect(within(dialog).getByText(/the quick brown fox/)).toBeInTheDocument();
+    expect(within(dialog).getByRole('switch', { name: 'mini sidebar' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+  });
+
+  it('appearance tab toggles the mini sidebar and saves to vault settings', async () => {
+    const user = userEvent.setup();
+    renderDialog();
+    const dialog = await screen.findByRole('dialog');
+    await user.click(await within(dialog).findByRole('button', { name: 'appearance' }));
+
+    const toggle = within(dialog).getByRole('switch', { name: 'mini sidebar' });
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
+
+    await waitFor(() => expect(mockedPutSettings).toHaveBeenCalled());
+    const [, saved] = mockedPutSettings.mock.calls.at(-1) ?? [];
+    expect((saved as typeof DEFAULTS).appearance.showMiniSidebar).toBe(false);
   });
 
   it('editor tab toggles inline title and saves to the vault settings', async () => {
