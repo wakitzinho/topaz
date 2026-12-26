@@ -528,6 +528,13 @@
   transition: color var(--motion-fast) var(--ease-topaz);
 }
 
+/* Give descenders room inside the truncating span and lift the label slightly
+   so tall or low glyphs never get clipped by the tab. */
+.topaz-tab-label {
+  line-height: 1.5;
+  transform: translateY(-1px);
+}
+
 .topaz-tab:hover:not([aria-selected="true"]) {
   background: color-mix(in srgb, var(--bg-hover) 55%, transparent);
   color: var(--text-primary);
@@ -570,6 +577,7 @@
 }
 
 .topaz-tab-add {
+  flex: none;
   border-radius: 7px;
 }
 

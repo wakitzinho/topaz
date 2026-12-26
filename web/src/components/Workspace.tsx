@@ -707,7 +707,7 @@ function Workspace({ vault, notePath, graph = false, canvasPath = null }: Worksp
               />
               {visibleTabs.length === 0 ? (
                 <div role="tab" aria-selected="true" className="topaz-tab" title="new tab">
-                  <span className="min-w-0 flex-1 truncate">new tab</span>
+                  <span className="topaz-tab-label min-w-0 flex-1 truncate">new tab</span>
                 </div>
               ) : (
                 visibleTabs.map((path) => {
@@ -738,17 +738,17 @@ function Workspace({ vault, notePath, graph = false, canvasPath = null }: Worksp
                       {path === GRAPH_TAB ? (
                         <>
                           <Network size={13} aria-hidden="true" className="flex-none" />
-                          <span className="min-w-0 flex-1 truncate">graph</span>
+                          <span className="topaz-tab-label min-w-0 flex-1 truncate">graph</span>
                         </>
                       ) : isCanvasTab ? (
                         <>
                           <LayoutGrid size={13} aria-hidden="true" className="flex-none" />
-                          <span className="min-w-0 flex-1 truncate">
+                          <span className="topaz-tab-label min-w-0 flex-1 truncate">
                             {canvasTitleFromPath(path)}
                           </span>
                         </>
                       ) : (
-                        <span className="min-w-0 flex-1 truncate">
+                        <span className="topaz-tab-label min-w-0 flex-1 truncate">
                           <TabTitle vault={vault} path={path} />
                         </span>
                       )}
@@ -773,17 +773,17 @@ function Workspace({ vault, notePath, graph = false, canvasPath = null }: Worksp
                   );
                 })
               )}
+              <button
+                type="button"
+                className="topaz-topbar-icon topaz-tab-add ml-1 self-center"
+                aria-label="new note"
+                title="new note (ctrl+n)"
+                onClick={createNote}
+                disabled={creatingNote}
+              >
+                <Plus size={16} aria-hidden="true" />
+              </button>
             </div>
-            <button
-              type="button"
-              className="topaz-topbar-icon topaz-tab-add mb-1 ml-1 self-center"
-              aria-label="new note"
-              title="new note (ctrl+n)"
-              onClick={createNote}
-              disabled={creatingNote}
-            >
-              <Plus size={16} aria-hidden="true" />
-            </button>
           </div>
         </header>
 
