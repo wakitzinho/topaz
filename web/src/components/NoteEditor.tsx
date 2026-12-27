@@ -803,9 +803,6 @@ export function NoteEditor({
 
       {inlineTitle ? (
       <div className="topaz-note-heading">
-        <span className="topaz-note-heading-hash" aria-hidden="true">
-          #
-        </span>
         <input
           ref={titleInputRef}
           className="topaz-note-title"

@@ -14,6 +14,8 @@ SQLite is only a disposable index.
 ## Quick start (Docker)
 
 ```bash
+git clone https://github.com/wakitzinho/topaz.git
+
 cp .env.example .env
 # edit .env: set TOPAZ_PASSWORD and TOPAZ_SESSION_SECRET
 mkdir -p vaults
@@ -34,18 +36,6 @@ The container runs as UID/GID `1000:1000` to match typical bind-mount
 ownership. If your vault files belong to another user, either `chown` them to
 `1000:1000` or override the runtime user in `compose.yml`
 (`user: "${UID}:${GID}"`).
-
-### Vault creation says permission denied
-
-The container cannot write to a `vaults/` directory owned by root. Fix the
-ownership on the host and restart:
-
-```bash
-docker compose down
-rm -rf vaults
-mkdir vaults
-docker compose up -d
-```
 
 ## Configuration
 
