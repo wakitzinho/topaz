@@ -12,7 +12,7 @@ topaz accent and gem branding. Dark only. Implement with tokens from
 - **Content first.** Chrome recedes; the editor is the brightest surface.
 - **Fast.** 120-200ms transitions, no animation that delays input.
 - **Familiar but ours.** Keep Obsidian's information architecture (sidebar,
-  integrated topbar tab, command palette); change the skin and details.
+  integrated topbar tab, quick switcher); change the skin and details.
 
 ## 2. Identity
 
@@ -47,10 +47,10 @@ Metrics:
 | Note toolbar       | 44px |
 | Sidebar footer     | 38px |
 | Editor max width   | 760px content column (readable line length on by default) |
-| Editor padding     | 24px horizontal on narrow, 48px on wide |
+| Editor padding     | 24px horizontal (16px under 768px), 48px on wide screens (≥1200px) |
 
-Sidebars are collapsible and resizable; widths persist per vault in
-`localStorage`.
+The left sidebar is collapsible and resizable; its open state and width
+persist per vault in `localStorage`. There is no right sidebar in v1.
 
 ## 4. Color tokens
 
@@ -93,19 +93,28 @@ Dark only. Cool graphite surfaces, a grey sidebar, a cold near-black editor, and
 
 Rules:
 
-- Gold is used for: gem mark, active tree row bar, focus ring, primary
-  buttons, wikilinks, selection tint, checkbox checked state.
-- Never fill large areas with gold. Max one gold element per region.
+- Imperial gold is the default accent used for: gem mark, focus ring, primary
+  buttons, wikilinks, selection tint, checkbox checked state. The active tree
+  row uses `--bg-active` with no accent bar.
+- Appearance settings let each vault pick a custom accent color; the hover,
+  active, soft, ring and selection tokens are derived from that pick. This is
+  personalization, not a theme engine.
+- Never fill large areas with the accent color. Max one accent element per
+  region.
 - Red/green only for errors/success states.
 - All text meets WCAG AA on its surface; `--text-muted` is for metadata only.
 
 ## 5. Typography
 
 ```css
---font-ui:      "Inter", system-ui, sans-serif;
---font-content: "Inter", system-ui, sans-serif;
---font-mono:    "JetBrains Mono", ui-monospace, monospace;
+--font-ui:      "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+--font-content: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+--font-mono:    "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 ```
+
+Inter, Roboto, Open Sans, Source Serif 4 and JetBrains Mono are bundled
+presets. Appearance settings choose the editor font and can upload custom
+`.woff2` / `.woff` / `.ttf` / `.otf` fonts stored in `.topaz/fonts/`.
 
 | Role        | Size / line-height | Weight |
 | ----------- | ------------------ | ------ |
@@ -119,7 +128,8 @@ Rules:
 | H4-H6       | 16px / 1.4         | 600    |
 | Inline code | 13px mono          | 400    |
 
-Headings use `letter-spacing: -0.01em`. UI text never goes below 11px.
+Headings use `letter-spacing: -0.01em`. UI chrome uses 11px as its minimum
+text size (the tiny inline drag-drop hint is 10px).
 
 ## 6. Spacing, radius, elevation, motion
 
@@ -146,27 +156,37 @@ Headings use `letter-spacing: -0.01em`. UI text never goes below 11px.
   chevron only and nested levels show a hairline guide. Active row gets a cool
   `--bg-active` fill with no accent bar.
 - **Tags**: small pill, `--accent-soft` background, gold text.
-- **Callouts**: tinted box with a 2px left bar. Types: note/tip (gold),
-  warning (gold, stronger), danger (red), success (green), quote (neutral).
-- **Command palette**: centered floating modal, 560px wide, fuzzy results,
-  gold highlight on matched characters, `kbd` hints on the right.
-- **Context menus**: `--bg-elevated`, 8px radius, 6px padding, 28px rows.
-- **Toasts**: bottom-right, 4s, status colors only.
-- **Note toolbar**: 44px row above the editor with history arrows, note title,
-  muted 11px save state and word count, and a `⋯` actions menu.
+- **Callouts**: tinted box with a 2px left bar. Categories/canonical types:
+  note/tip/question/info/example (gold), warning/important (gold, stronger),
+  danger/failure (red), success/check (green), quote/cite (neutral). Obsidian
+  aliases map to the matching category; unknown types fall back to gold.
+- **Quick switcher**: centered floating modal, 560px wide, case-insensitive
+  substring match over file paths (notes, canvases, attachments), a kind icon
+  per row, folder suffix, and `↑`/`↓`/`Enter`/`Esc` navigation. There is no
+  command palette yet (no fuzzy highlighting or `kbd` hints).
+- **Context menus**: `--bg-elevated`, 8px radius, 5px padding, 30px rows.
+- **Toasts**: only canvas errors show a local bottom-right toast; there is no
+  app-wide toast system yet.
+- **Note toolbar**: 44px row above the editor with back/forward history
+  arrows, the active tab title (14px), muted 11px save state and word count, a
+  graph-view toggle, and a `⋯` actions menu.
 - **Empty states**: gem mark, one short line, one primary action.
 
 ## 8. Editor experience
 
-Every note's heading is a level-one markdown heading matching its filename stem.
-Editing the heading renames the file; renaming or moving the file updates the
-heading. Existing notes reconcile on open, preserving the body and any leading
-YAML frontmatter.
+A note's title is its filename stem. By default (`editor.inlineTitle` on), an
+editable 28px title field sits above the CodeMirror body and is serialized as
+the note's first `# ` heading; editing the title renames the file (debounced),
+and renaming or moving the file updates the heading. Existing notes reconcile
+on open, preserving the body and any leading YAML frontmatter. With
+`editor.inlineTitle` off there is no title field or forced H1: titles come from
+filenames and renaming happens in the file tree.
 
-Modes per tab: **Live Preview** (default), **Source**, **Reading**.
-`Ctrl/Cmd+E` toggles Reading; the tab menu switches between edit modes.
+The editor has one mode: **Live Preview** (CodeMirror 6, GFM markdown). There
+are no Source or Reading modes and no mode-switch shortcut yet.
 
-Live preview behaviors (CodeMirror 6 decorations):
+Live preview behaviors (CodeMirror 6 decorations/widgets; source is revealed
+on the active line/cursor):
 
 | Markdown | Rendered when cursor is elsewhere |
 | -------- | -------------------------------- |
@@ -177,25 +197,40 @@ Live preview behaviors (CodeMirror 6 decorations):
 | Lists / task lists | Real bullets, clickable gold checkboxes |
 | `> quote` | Muted text with gold left bar |
 | `> [!note] Callout` | Callout box |
-| `[[wikilink]]` | Gold pill; unresolved links dashed/muted |
+| `[[wikilink]]` | Gold link text; markers hidden (not clickable in-editor yet) |
 | `![[image.png]]` / `![](path)` | Inline image, click to zoom |
-| `#tag` | Subtle pill |
-| `[text](url)` | Underlined text, external opens new tab |
+| `#tag` | Subtle pill (`--accent-soft`, tinted by a graph color group if set) |
+| `[text](url)` | Underlined text, `Ctrl/Cmd`-click opens new tab |
+| GFM table | Rendered table widget; click a cell to edit source |
 | `---` | Hairline rule |
-| Frontmatter | Properties table widget at the top of the note |
+| Frontmatter | Simple `key: value` properties widget at the top of the note |
 
-Not in v1: table rendering, math/LaTeX, note embeds, Mermaid. Keep the source
-visible for those.
+Unresolved wikilinks render dashed/muted only in read-only `NotePreview`
+(canvas note cards), not in the live editor.
+
+Not in v1: math/LaTeX, note embeds, Mermaid. Keep the source visible for those.
 
 ## 9. Graph view
 
-- **Global graph** opens as a workspace tab.
-- **Local graph** is a right-sidebar panel for the active note (depth 1-2).
-- Canvas + d3-force. Nodes sized 4-14px by degree. Active note is gold;
-  neighbors get a gold ring; the rest are cool gray. Edges are 1px at 25%
-  opacity. Labels appear on hover or zoom > 1.2.
+- **Global graph** opens as a workspace tab. There is no local graph panel or
+  right sidebar in v1.
+- Canvas + d3-force on the main thread. Node radius is
+  `4 + min(8, sqrt(degree) * 2.4)` scaled by the node-size multiplier (about
+  4–12px at default). Notes are `--text-secondary`, tags `--accent`,
+  unresolved `--danger`, attachments `--text-muted`; color groups override
+  node/tag colors; the hovered node is `--accent` and its neighbors get an
+  `--accent-ring` ring. There is no persistent active-note highlight.
+- Edges are `--border-strong` at 42% opacity (accent when highlighted), with
+  thickness scaled by zoom and the link-size multiplier; arrows are off by
+  default. Labels are visible by default (12px `--text-secondary`, hovered
+  `--accent`); the text-fade threshold controls fading at low zoom.
 - Interactions: hover highlights neighbors and dims the rest, click opens the
   note in a tab, drag moves nodes, scroll zooms, background pans.
+- A floating settings panel (top-right, 264px) has Filters (search, tags,
+  attachments, existing files only, orphans), Groups/color groups, Display
+  (arrows, text fade threshold, node size, link thickness, Animate) and
+  Forces (center, repel, link force/distance) sections plus reset/collapse
+  all. Settings persist per vault in `.topaz/graph.json`.
 - Empty state: "no links yet".
 
 ## 10. Canvas view
@@ -317,34 +352,40 @@ bottom-center creation bar and a right-edge zoom rail.
 
 | Shortcut | Action |
 | -------- | ------ |
-| `Ctrl/Cmd+P` | Command palette |
+| `Ctrl/Cmd+P` | Open quick switcher (same as `Ctrl/Cmd+O`) |
 | `Ctrl/Cmd+O` | Quick switcher |
 | `Ctrl/Cmd+N` | New note |
-| `Ctrl/Cmd+W` | Close tab |
 | `Ctrl/Cmd+S` | Flush save (autosave still runs) |
-| `Ctrl/Cmd+E` | Toggle reading mode |
-| `Ctrl/Cmd+F` | Search in note |
+| `Ctrl/Cmd+F` | Search in note (CodeMirror search panel) |
 | `Ctrl/Cmd+Shift+F` | Global search |
-| `Ctrl/Cmd+K` | Insert link |
 | `Ctrl/Cmd+B` | Toggle left sidebar |
 | `Ctrl/Cmd+G` | Toggle global graph |
-| `Ctrl/Cmd+Alt+B` | Toggle right sidebar |
 | `Ctrl/Cmd+,` | Settings |
 | `Alt+←/→` | Navigate note history |
 | `F2` | Rename selected file or folder inline in the sidebar |
 
+Canvas shortcuts: `Ctrl/Cmd+D` duplicates the selected card, `Delete`/`Backspace`
+removes the selected card or edge, `Esc` exits edit/cancels/deselects, arrow
+keys nudge selected cards (10px with Shift), and `Ctrl/Cmd+S` flushes the save.
+
 Other behaviors: drag-and-drop to move files, right-click context menus
-everywhere, `[[` and `#` autocomplete, tab completion in the quick switcher.
+everywhere, OS file drop onto the tree. Command palette, reading/source modes,
+close-tab shortcut, insert-link shortcut, `[[`/`#` autocomplete and tab
+completion in the quick switcher are not implemented yet.
 
 ## 12. Obsidian parity
 
-Keep: sidebar + editor layout, file tree, topbar tabs, command palette, quick
-switcher, live preview + reading mode, wikilinks, tags, backlinks, outline,
-graph, canvas, callouts, properties, drag-drop, context menus, settings modal.
+Keep (implemented): sidebar + editor layout, file tree, topbar tabs, quick
+switcher, live preview, wikilinks, inline tags, graph, canvas, callouts,
+properties, drag-drop, context menus, settings modal, bookmarks, trash.
 
-Change: cool graphite + grey sidebar + imperial gold instead of purple;
-integrated topbar tab; compact centered quick actions; gem branding; own graph
-and canvas styling.
+Still planned/not implemented in v1: command palette, reading/source modes,
+backlinks, outline panel, tag index/search, editor autocomplete.
+
+Change: cool graphite + grey sidebar + imperial gold default accent instead of
+purple (with optional per-vault accent/font customization in appearance
+settings); integrated topbar tab; compact centered quick actions; gem
+branding; own graph and canvas styling.
 
 Drop from v1: community plugins/themes, publish/sync services,
 multi-window, workspaces, mobile app, WYSIWYG beyond live preview. Canvas
@@ -354,14 +395,17 @@ shared cursors.
 
 ## 13. Responsive behavior
 
-Desktop-first, but usable everywhere.
+Desktop-first, but usable everywhere. The layout is two-pane (mini sidebar
+plus file sidebar, and the editor/workspace); there is no right sidebar.
 
-- **≥1200px**: full three-pane layout.
-- **768-1199px**: right sidebar becomes an overlay drawer; left sidebar
-  collapses to icons or a drawer.
-- **<768px**: single column. The sidebar becomes a drawer opened from the
-  topbar, tabs scroll horizontally, and the editor takes the full width. Touch
-  targets ≥44px.
+- **≥1200px**: full desktop layout; editor/note heading horizontal padding
+  grows to 48px.
+- **768-1199px**: same two-pane layout with the default 24px editor padding;
+  the left sidebar stays a normal resizable pane (no icon collapse or drawer).
+- **<768px**: single column. The 48px mini sidebar becomes a fixed top bar,
+  the file sidebar becomes an overlay drawer opened from that bar with a
+  backdrop, tabs scroll horizontally, and the editor takes the full width.
+  Touch targets are enlarged (36–40px) but remain below the 44px guideline.
 
 ## 14. Accessibility
 
@@ -373,8 +417,11 @@ Desktop-first, but usable everywhere.
 
 ## 15. Anti-patterns
 
-- No light mode, no theme switcher in v1.
-- No purple/blue brand accents, no rainbow tags.
+- No light mode, no built-in theme switcher in v1 (per-vault accent and font
+  customization lives in appearance settings).
+- Imperial gold is the default brand accent; do not add other hard-coded brand
+  accents or rainbow tags. User-chosen accents and graph group colors go
+  through the existing accent/group color mechanism.
 - No glassmorphism, no heavy gradients, no drop shadows on flat panels.
 - No emoji as UI icons.
 - No layout shifts or animations that block typing.

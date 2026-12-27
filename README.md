@@ -2,20 +2,22 @@
 
 A self-hostable, markdown-first note-taking web app. Topaz opens a plain folder
 of `.md` files as a vault, so an existing Obsidian vault works without
-conversion. One Rust/Axum process serves the React frontend and the JSON API;
-SQLite is only a disposable index.
+conversion. One Rust/Axum process serves the React frontend and the JSON API.
+The filesystem is the source of truth: vaults need no database, and search and
+graph data are computed by scanning the vault on demand.
 
 > **Status:** Authentication, vault creation and folder import, file tree,
-> markdown editing with autosave and conflict handling, live preview, the
-> graph view and Obsidian-compatible `.canvas` boards are in place. Every
-> vault gets a `.topaz/` folder; graph settings live in `.topaz/graph.json`.
-> Search, backlinks and tags arrive in later milestones.
+> markdown editing with autosave and conflict handling, live preview, global
+> search, quick switcher, the graph view and Obsidian-compatible `.canvas`
+> boards are in place. Every vault gets a `.topaz/` folder; graph settings live
+> in `.topaz/graph.json`, per-vault settings in `.topaz/settings.json`, custom
+> fonts in `.topaz/fonts/` and deleted files in `.topaz/trash/`.
+> Backlinks, tags and outline arrive in later milestones.
 
 ## Quick start (Docker)
 
 ```bash
 git clone https://github.com/wakitzinho/topaz.git
-
 cp .env.example .env
 # edit .env: set TOPAZ_PASSWORD and TOPAZ_SESSION_SECRET
 mkdir -p vaults
@@ -49,7 +51,7 @@ ownership. If your vault files belong to another user, either `chown` them to
 | `TOPAZ_PASSWORD_HASH` | – | Argon2id PHC hash; wins over `TOPAZ_PASSWORD` |
 | `TOPAZ_SESSION_SECRET` | – | Cookie signing key, at least 16 characters (required) |
 | `TOPAZ_SECURE_COOKIES` | `false` | Set `Secure` on session cookies behind HTTPS |
-| `TOPAZ_MAX_UPLOAD_MB` | `10` | Vault import and image upload cap |
+| `TOPAZ_MAX_UPLOAD_MB` | `10` | Vault import, attachment upload, canvas save and font upload cap |
 | `TOPAZ_STATIC_DIR` | `../web/dist` | Built frontend directory (`/app/web` in Docker) |
 | `TOPAZ_LOG` | `info` | `tracing` filter |
 
@@ -64,8 +66,8 @@ public internet without HTTPS.** When serving over HTTPS, set
 `TOPAZ_SECURE_COOKIES=true`.
 
 - Session cookies are signed (HMAC-SHA256), `HttpOnly`, and `SameSite=Lax`.
-- Mutating API requests require the session cookie plus an `X-Topaz-Request: 1`
-  header as a CSRF guard.
+- Mutating API requests require an `X-Topaz-Request: 1` header as a CSRF guard;
+  protected routes also require the session cookie.
 - Login attempts are rate limited per IP (5 per minute).
 - Every vault path is checked by a path guard: absolute paths, `..`, NUL bytes,
   and symlinks escaping the vault are rejected. Folder imports are validated
