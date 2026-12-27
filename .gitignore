@@ -8,7 +8,8 @@
 
 # Local env and runtime data
 .env
-/vaults/
+/vaults/*
+!/vaults/.gitkeep
 /data/
 *.sqlite
 *.sqlite-wal

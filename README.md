@@ -20,11 +20,11 @@ graph data are computed by scanning the vault on demand.
 git clone https://github.com/wakitzinho/topaz.git
 cp .env.example .env
 # edit .env: set TOPAZ_PASSWORD and TOPAZ_SESSION_SECRET
-mkdir -p vaults
 docker compose up --build
 ```
 
-Run `mkdir -p vaults` as your normal user, not root. Compose refuses to start
+The repo tracks `vaults/.gitkeep` so `./vaults` exists after cloning (Topaz
+ignores dot-files and vault contents stay gitignored). Compose refuses to start
 if `./vaults` is missing so it cannot silently create a root-owned mount point.
 
 Open <http://localhost:8080>. Create a vault from the welcome dialog and
