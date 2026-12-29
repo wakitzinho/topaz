@@ -308,14 +308,14 @@ bottom-center creation bar and a right-edge zoom rail.
   36px buttons: `SquarePen` (text card), `FileText` (note), `Image` (picture).
   Click spawns at viewport center (text card enters edit mode). Dragging a
   text button shows a dashed `--accent` ghost snapped to the 24px grid and
-  spawns on release inside the canvas. Dragging note/picture opens the picker
-  anchored at the cursor once the drag passes a small threshold; releasing
-  over a picker item spawns it at the release point, Esc or releasing outside
-  cancels.
+  spawns on release inside the canvas. Dragging note/picture shows nothing
+  while dragging; releasing inside the canvas opens the picker anchored at
+  the release point, and picking an item spawns it there. Releasing outside
+  the canvas cancels, and Esc closes the picker.
 - **Right rail**: top-right 12px, one bordered `--bg-elevated` button group
   of 32px buttons: zoom in, zoom out, zoom to 100%, fit to canvas, with an
   11px muted zoom readout underneath. No undo/redo/settings/help in v1.
-- **Picker**: centered modal (or 260px anchored panel during drag) with a
+- **Picker**: centered modal (or 260px anchored panel at a drop point) with a
   40px search field and 34px rows; notes show a `FileText` icon, pictures a
   28px thumbnail; ↑/↓/Enter/Esc keyboard support and type-to-filter.
 - **Broken and unknown cards**: missing note/image targets render as a

@@ -74,7 +74,7 @@ type Selection = { kind: 'node' | 'edge'; id: string };
 
 type PickerState =
   | { kind: 'note' | 'image'; mode: 'modal' }
-  | { kind: 'note' | 'image'; mode: 'anchored'; anchor: Point };
+  | { kind: 'note' | 'image'; mode: 'anchored'; anchor: Point; world: Point };
 
 interface PanState {
   pointerId: number;
@@ -1154,15 +1154,11 @@ function CanvasWorkspace({
   useLayoutEffect(() => {
     pickerRef.current = picker;
   }, [picker]);
-  const [pickerHover, setPickerHover] = useState<string | null>(null);
-  const pickerHoverRef = useRef<string | null>(null);
   const suppressClickRef = useRef<SpawnKind | null>(null);
   const [spawnGhost, setSpawnGhost] = useState<Point | null>(null);
 
   const closePicker = useCallback(() => {
     setPicker(null);
-    pickerHoverRef.current = null;
-    setPickerHover(null);
   }, []);
 
   const handlePickerPick = useCallback(
@@ -1170,8 +1166,12 @@ function CanvasWorkspace({
       const currentPicker = pickerRef.current;
       if (!currentPicker) return;
       const kind = currentPicker.kind;
+      const world =
+        currentPicker.mode === 'anchored'
+          ? currentPicker.world
+          : viewportCenterWorld();
       closePicker();
-      spawnAt(kind, viewportCenterWorld(), { file });
+      spawnAt(kind, world, { file });
     },
     [closePicker, spawnAt, viewportCenterWorld],
   );
@@ -1206,16 +1206,6 @@ function CanvasWorkspace({
       const startY = event.clientY;
       let dragging = false;
 
-      const updatePickerHover = (clientX: number, clientY: number) => {
-        const element = document.elementFromPoint(clientX, clientY) as HTMLElement | null;
-        const item = element?.closest<HTMLElement>('[data-canvas-pick-path]');
-        const next = item?.dataset.canvasPickPath ?? null;
-        if (next !== pickerHoverRef.current) {
-          pickerHoverRef.current = next;
-          setPickerHover(next);
-        }
-      };
-
       const onMove = (moveEvent: PointerEvent) => {
         if (!dragging) {
           if (Math.hypot(moveEvent.clientX - startX, moveEvent.clientY - startY) <= 5) {
@@ -1223,20 +1213,6 @@ function CanvasWorkspace({
           }
           dragging = true;
           if (editingNodeRef.current) commitTextEdit(editingNodeRef.current);
-          if (kind === 'text') {
-            const world = toWorld(moveEvent.clientX, moveEvent.clientY);
-            setSpawnGhost(
-              insideCanvas(moveEvent.clientX, moveEvent.clientY)
-                ? textGhostOrigin(world)
-                : null,
-            );
-          } else {
-            const anchor = { x: moveEvent.clientX, y: moveEvent.clientY };
-            setPicker({ kind, mode: 'anchored', anchor });
-            pickerRef.current = { kind, mode: 'anchored', anchor };
-            pickerHoverRef.current = null;
-            setPickerHover(null);
-          }
         }
         if (kind === 'text') {
           const world = toWorld(moveEvent.clientX, moveEvent.clientY);
@@ -1245,8 +1221,6 @@ function CanvasWorkspace({
               ? textGhostOrigin(world)
               : null,
           );
-        } else {
-          updatePickerHover(moveEvent.clientX, moveEvent.clientY);
         }
       };
 
@@ -1275,17 +1249,17 @@ function CanvasWorkspace({
           }
           return;
         }
-        const element = document.elementFromPoint(
-          upEvent.clientX,
-          upEvent.clientY,
-        ) as HTMLElement | null;
-        const insidePicker = Boolean(element?.closest('.topaz-canvas-picker'));
-        const item = element?.closest<HTMLElement>('[data-canvas-pick-path]');
-        const picked = item?.dataset.canvasPickPath ?? pickerHoverRef.current;
-        closePicker();
-        if (!insidePicker || !picked) return;
+        // Note/picture cards: open the picker only after release, anchored at
+        // the drop point, and spawn the picked file at that same spot.
         if (!insideCanvas(upEvent.clientX, upEvent.clientY)) return;
-        spawnAt(kind, toWorld(upEvent.clientX, upEvent.clientY), { file: picked });
+        const next: PickerState = {
+          kind,
+          mode: 'anchored',
+          anchor: { x: upEvent.clientX, y: upEvent.clientY },
+          world: toWorld(upEvent.clientX, upEvent.clientY),
+        };
+        pickerRef.current = next;
+        setPicker(next);
       };
 
       const onCancel = () => {
@@ -1864,12 +1838,7 @@ function CanvasWorkspace({
           kind={picker.kind}
           mode={picker.mode}
           anchor={picker.mode === 'anchored' ? picker.anchor : undefined}
-          hoveredPath={picker.mode === 'anchored' ? pickerHover : null}
-          onPick={
-            picker.mode === 'modal'
-              ? (file) => handlePickerPick(file)
-              : () => undefined
-          }
+          onPick={(file) => handlePickerPick(file)}
           onClose={closePicker}
         />
       ) : null}

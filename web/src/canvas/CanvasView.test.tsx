@@ -394,6 +394,44 @@ describe('CanvasView', () => {
     expect(card.textContent).toContain('Note body');
   });
 
+  it('defers the note picker until a toolbar drag is released and spawns at the drop point', async () => {
+    mockedGetCanvas.mockResolvedValue(canvasResponse([]));
+    mockedListFiles.mockResolvedValue({
+      path: '',
+      entries: [{ name: 'Plan.md', path: 'Notes/Plan.md', kind: 'note' }],
+    });
+    const { container } = renderCanvas();
+    await screen.findByText('this canvas is empty');
+    const view = screen.getByTestId('canvas-view');
+    vi.spyOn(view, 'getBoundingClientRect').mockReturnValue({
+      x: 0,
+      y: 0,
+      left: 0,
+      top: 0,
+      right: 1000,
+      bottom: 800,
+      width: 1000,
+      height: 800,
+      toJSON: () => ({}),
+    });
+
+    const button = screen.getByRole('button', { name: 'add note card' });
+    fireEvent.pointerDown(button, { button: 0, clientX: 100, clientY: 100 });
+    fireEvent.pointerMove(window, { clientX: 300, clientY: 250 });
+    expect(screen.queryByRole('dialog', { name: 'insert note' })).toBeNull();
+
+    fireEvent.pointerUp(window, { clientX: 300, clientY: 250 });
+    const dialog = await screen.findByRole('dialog', { name: 'insert note' });
+    await userEvent.click(await within(dialog).findByRole('option', { name: /Plan/ }));
+
+    await waitFor(() =>
+      expect(container.querySelector('[data-node-id]')).not.toBeNull(),
+    );
+    const card = container.querySelector('[data-node-id]') as HTMLElement;
+    expect(card.getAttribute('style')).toContain('left: 170px');
+    expect(card.getAttribute('style')).toContain('top: 160px');
+  });
+
   it('creates a text card on double-clicking empty canvas', async () => {
     mockedGetCanvas.mockResolvedValue(canvasResponse([]));
     renderCanvas();

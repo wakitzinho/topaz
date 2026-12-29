@@ -12,8 +12,6 @@ export interface CanvasPickerProps {
   kind: 'note' | 'image';
   mode: 'modal' | 'anchored';
   anchor?: { x: number; y: number };
-  /** Item hovered while dragging from the toolbar (anchored mode). */
-  hoveredPath?: string | null;
   onPick: (path: string) => void;
   onClose: () => void;
 }
@@ -34,7 +32,6 @@ export function CanvasPicker({
   kind,
   mode,
   anchor,
-  hoveredPath = null,
   onPick,
   onClose,
 }: CanvasPickerProps) {
@@ -135,8 +132,8 @@ export function CanvasPicker({
           aria-label={kind === 'note' ? 'search notes' : 'search pictures'}
           autoComplete="off"
           spellCheck={false}
-          autoFocus={mode === 'modal'}
-          data-autofocus={mode === 'modal' ? '' : undefined}
+          autoFocus
+          data-autofocus=""
           className="topaz-canvas-picker-input"
         />
       </div>
@@ -165,10 +162,7 @@ export function CanvasPicker({
           </p>
         ) : (
           results.map((entry, index) => {
-            const active =
-              mode === 'anchored' && hoveredPath
-                ? hoveredPath === entry.path
-                : index === boundedIndex;
+            const active = index === boundedIndex;
             const slash = entry.path.lastIndexOf('/');
             const folder = slash >= 0 ? entry.path.slice(0, slash) : '';
             return (
