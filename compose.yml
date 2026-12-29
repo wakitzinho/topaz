@@ -18,7 +18,7 @@ services:
         bind:
           create_host_path: false
       - topaz-data:/data
-    restart: unless-stopped
+    restart: "no"
 
 volumes:
   topaz-data:
