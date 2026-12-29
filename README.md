@@ -1,5 +1,5 @@
 # topaz
-![logo](inspo/logo-maybe.png)
+![logo](web/public/logo.png)
 A self-hostable, markdown-first note-taking web app. Topaz opens a plain folder
 of `.md` files as a vault, so an existing Obsidian vault works without
 conversion. One Rust/Axum process serves the React frontend and the JSON API.
